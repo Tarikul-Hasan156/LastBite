@@ -39,7 +39,6 @@ jobs:
       PUBLIC_MEDIA_ROOT: /tmp/lastbite-ci-media
       ML_ENABLED: "false"
       API_ORIGIN: http://127.0.0.1:18080
-      LASTBITE_E2E_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
       LASTBITE_E2E_URL: http://localhost:3001
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +84,8 @@ jobs:
           "$RUNNER_TEMP/lastbite-ci" > "$RUNNER_TEMP/backend.log" 2>&1 &
       - name: Full Chrome regression
         working-directory: frontend
+        env:
+          LASTBITE_E2E_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
           npm run start -- --port 3001 > "$RUNNER_TEMP/frontend.log" 2>&1 &
           for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:18080/ready && curl -fsS http://localhost:3001 >/dev/null; then break; fi; sleep 1; done
