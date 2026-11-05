@@ -1,0 +1,50 @@
+import { test, expect } from "@playwright/test";
+test("public browse uses the API, supports filtering, saved food and mobile layout", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Discover food", exact: true }),
+  ).toBeVisible();
+  const response = await page.request.get(
+    "/api/v1/posts?limit=20&max_price=400",
+  );
+  expect(response.ok()).toBe(true);
+  const data = await response.json();
+  await expect(page.locator(".food-card")).toHaveCount(data.items.length);
+  await page.getByRole("button", { name: "Free to take", exact: true }).click();
+  const free = await (
+    await page.request.get(
+      "/api/v1/posts?limit=20&max_price=400&post_type=free",
+    )
+  ).json();
+  await expect(page.locator(".food-card")).toHaveCount(free.items.length);
+  await page.getByRole("button", { name: "All food", exact: true }).click();
+  await expect(page.locator(".food-card")).toHaveCount(data.items.length);
+  if (data.items.length) {
+    const title = data.items[0].title;
+    await page.getByLabel("Search food or shops").fill(title);
+    await expect(page.locator(".food-card")).not.toHaveCount(0);
+    await page
+      .getByRole("button", { name: "Save " + title, exact: true })
+      .click();
+    await page.getByLabel("Clear search").click();
+    await page.getByRole("button", { name: /Saved/ }).click();
+    await expect(page.locator(".food-card")).toHaveCount(1);
+  } else {
+    await expect(
+      page.getByRole("heading", { name: "No finds here just yet" }),
+    ).toBeVisible();
+  }
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+  }
+  expect(await page.locator("body").innerText()).not.toMatch(
+    /[\u0980-\u09e2\u09e6-\u09ef]/,
+  );
+});

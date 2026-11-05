@@ -1,0 +1,11 @@
+.git
+.env
+*.log
+*.exe
+coverage.out
+.env.*
+private/
+media/
+backups/
+*.pem
+*.key
