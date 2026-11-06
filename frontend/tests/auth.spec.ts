@@ -296,6 +296,30 @@ test("Seller approval, real image upload, publish, browse and cancel", async ({
   await expect(admin).toHaveURL(origin + "/admin");
   await admin.goto("/admin/verification");
   const application = admin.locator(".manage-post").filter({ hasText: email });
+  // Preserve accumulated isolated fixtures: the oldest pending applications are
+  // listed first, so a newly registered Seller may be on a later page.
+  await expect(admin.getByText("Page 1", { exact: true })).toBeVisible();
+  for (let queuePage = 1; (await application.count()) === 0; queuePage++) {
+    expect(
+      queuePage,
+      "The new application must appear in the paginated queue",
+    ).toBeLessThan(100);
+    const next = admin.getByRole("button", { name: "Next", exact: true });
+    await expect(next).toBeEnabled();
+    const loaded = admin.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/v1/admin/sellers" &&
+        url.searchParams.get("page") === String(queuePage + 1) &&
+        response.status() === 200
+      );
+    });
+    await next.click();
+    await loaded;
+    await expect(
+      admin.getByText(`Page ${queuePage + 1}`, { exact: true }),
+    ).toBeVisible();
+  }
   await application.getByRole("button", { name: "Review application" }).click();
   await expect(
     admin.getByRole("link", { name: "Review trade license" }),

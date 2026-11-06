@@ -66,9 +66,12 @@ func main() {
 	}
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
-	outbox := maildelivery.Outbox{DB: db, Key: authConfig.EmailKey, Mailer: maildelivery.SMTP{Config: authConfig}}
 	workerDone := make(chan struct{})
 	if mode != "web" {
+		outbox, mailError := maildelivery.NewWorkerOutbox(workerCtx, db, authConfig, cfg)
+		if mailError != nil {
+			log.Fatal("Email delivery configuration rejected; check private operator settings")
+		}
 		go func() { defer close(workerDone); outbox.Run(workerCtx) }()
 	} else {
 		close(workerDone)

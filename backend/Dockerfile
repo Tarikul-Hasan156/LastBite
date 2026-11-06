@@ -3,7 +3,7 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN mkdir /out && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/ ./cmd/server ./cmd/db-migrate ./cmd/db-schema-check ./cmd/seed-admin
+RUN mkdir /out && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/ ./cmd/server ./cmd/db-migrate ./cmd/db-schema-check ./cmd/seed-admin ./cmd/staging-smtp-test ./cmd/email-policy
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata && addgroup -g 10001 app && adduser -D -u 10001 -G app app && mkdir -p /app/private /app/media && chown -R app:app /app
 WORKDIR /app

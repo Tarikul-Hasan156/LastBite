@@ -1,0 +1,21 @@
+{
+  auto_https off
+}
+:443 {
+  tls /certs/frontend.crt /certs/frontend.key
+  route {
+  @disabled expression `"{$TUNNEL_ENABLED:false}" != "true"`
+  respond @disabled "Temporary access is not activated." 503
+  @diagnostics path /api/v1/admin/operations* /ready /live /health
+  respond @diagnostics 404
+  @approved host {$TUNNEL_HOST:disabled.invalid}
+  handle @approved {
+    reverse_proxy frontend:3000 {
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto https
+    }
+  }
+  # Default is fail-closed while an approved exact hostname is not activated.
+  respond "Temporary access is not activated." 503
+  }
+}

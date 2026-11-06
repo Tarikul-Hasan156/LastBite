@@ -67,3 +67,4 @@ kyc/
 secrets/
 credentials/
 !backend/docs/verify-local-mysql.sql
+deploy/.local-staging/

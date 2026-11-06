@@ -62,10 +62,13 @@ type authHarness struct {
 }
 
 func newAuthHarness(t *testing.T) *authHarness {
+	return newAuthHarnessOrigin(t, "https://lastbite.test")
+}
+func newAuthHarnessOrigin(t *testing.T, origin string) *authHarness {
 	t.Helper()
 	db := testDB(t)
 	up(t, db, 1, 19)
-	cfg := config.AuthConfig{Origin: "https://lastbite.test", JWTSecret: strings.Repeat("s", 48), EmailKey: []byte(strings.Repeat("k", 32)), VerificationTTL: 30 * time.Minute, PrivateRoot: t.TempDir()}
+	cfg := config.AuthConfig{Origin: origin, JWTSecret: strings.Repeat("s", 48), EmailKey: []byte(strings.Repeat("k", 32)), VerificationTTL: 30 * time.Minute, PrivateRoot: t.TempDir()}
 	limiter := &testLimiter{counts: map[string]int{}}
 	api := httptest.NewTLSServer(router.WithAuthentication(db, cfg, limiter, config.MarketConfig{MediaRoot: t.TempDir(), MaxImageBytes: 5 * 1024 * 1024, MaxImages: 5, MaxImageSide: 1600, ThumbnailSide: 400, MaxImagePixels: 24000000}))
 	t.Cleanup(api.Close)

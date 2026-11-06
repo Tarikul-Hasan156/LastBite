@@ -1,0 +1,27 @@
+# Opt-in one-shot tool only. Normal backend/worker remain on internal Mailpit.
+services:
+  smtp-test:
+    profiles: [smtp-test]
+    image: lastbite-local-staging-backend:latest
+    restart: "no"
+    entrypoint: [staging-smtp-test]
+    command: [--action=status]
+    env_file:
+      - .local-staging/.env
+      - { path: .local-staging/.env.smtp-test, required: false }
+      - { path: .local-staging/.env.smtp-verification, required: false }
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: lastbite_staging
+      DB_USER: lastbite_staging
+      APP_ENV: staging
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./.local-staging/smtp-state:/app/smtp-state
+    networks: [default, smtp_egress]
+networks:
+  smtp_egress: {}

@@ -4,6 +4,10 @@ A surplus-food marketplace for verified Sellers, Consumers and Admins. The appro
 
 ## Current readiness
 
+The owner has [confirmed Consumer, Seller and privately provisioned Admin real-email verification and login](backend/docs/phase-7-real-email-acceptance.md). Restricted SMTP was disabled afterward. See the [Phase 7 source synchronization report](backend/docs/phase-7-github-sync-report.md) for publication validation. This is not external/mobile or production acceptance.
+
+Local-only Phase 7 staging is documented in the [Phase 7 evidence](backend/docs/zero-cost-staging-phase-7.md), [local staging runbook](backend/docs/phase-7-local-staging-runbook.md), and [protected tunnel preparation](backend/docs/phase-7-quick-tunnel-runbook.md). Public access remains disabled; Mailpit delivery does not establish external SMTP authorization.
+
 Start with the [Phase 6 readiness report](backend/docs/deployment-readiness-phase-6.md), [QA evidence](backend/docs/phase-6-qa-report.md), [security findings](backend/docs/phase-6-security-review.md) and [deployment runbook](backend/docs/phase-6-deployment-runbook.md). Local QA does not imply hosted staging, controlled-pilot or production readiness.
 
 ## Structure

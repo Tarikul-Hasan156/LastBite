@@ -10,15 +10,16 @@ jobs:
     services:
       mysql:
         image: mysql:8.0
+        # Disposable credentials for this runner's service only. Never reuse externally.
         env: { MYSQL_ROOT_PASSWORD: lastbite-isolated-test-only, MYSQL_DATABASE: lastbite_schema_test }
-        ports: ["3306:3306"]
+        ports: ["127.0.0.1:3306:3306"]
         options: --health-cmd="mysqladmin ping --silent" --health-interval=5s --health-retries=30
       redis:
         image: redis:7-alpine
-        ports: ["6379:6379"]
+        ports: ["127.0.0.1:6379:6379"]
       mailpit:
         image: axllent/mailpit:latest
-        ports: ["1025:1025", "8025:8025"]
+        ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
     env:
       LASTBITE_TEST_DSN: root:lastbite-isolated-test-only@tcp(127.0.0.1:3306)/lastbite_schema_test?parseTime=true
       LASTBITE_TEST_REDIS_URL: redis://127.0.0.1:6379/2
@@ -72,6 +73,7 @@ jobs:
       - name: Migrate isolated browser database and provision isolated Admin
         working-directory: backend
         env:
+          # Seeded only into the disposable browser-test database, never native LastBite.
           ADMIN_NAME: Isolated CI Admin
           ADMIN_EMAIL: phase3-admin@example.test
           ADMIN_PASSWORD: isolated-phase3-admin-only
