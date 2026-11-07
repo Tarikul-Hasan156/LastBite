@@ -10,9 +10,11 @@
 | Visibility / branch | Authenticated API: **Private**, `main`, সঠিক owner account ও push permission |
 | Origin | `https://github.com/Tarikul-Hasan156/LastBite.git` |
 | শুরুতে local / remote SHA | `bcc117e87e13e9f4aff6313a7d847b11f8f76c98`, fetch-এর পরে identical; ahead/behind **0/0** |
-| নতুন commit / push | নিরাপদ commit ও post-push remote verification-এর পরে নিচে actual evidence যুক্ত হবে |
+| Source commit | `41e6950a678ce33e6dd1aa5543eaf503a58762c9` — `fix(tunnel): harden protected access and safe shutdown` |
+| Ordinary push | **সফল**; authenticated GitHub API-তে local/remote SHA identical এবং tree verified |
+| Final report commit | এই evidence update আলাদা `docs: record verified protected tunnel publication` commit-এ প্রকাশিত। এর নিজস্ব SHA জানতে [report-এর latest commit](https://github.com/Tarikul-Hasan156/LastBite/commits/main/backend/docs/phase-7-protected-tunnel-github-sync.md) বা local `git log -1` দেখুন; final verified SHA completion response-এ দেওয়া হয়েছে। নিজ content-এর মধ্যে নিজ commit hash circularভাবে embed করা হয়নি। |
 
-Owner-এর configured Git identity ও existing Conventional Commit style ব্যবহৃত হবে; force push, reset, clean, amend, history rewrite, release, visibility change বা manual CI dispatch করা হবে না। এই report-ও intended commit/push-এর অন্তর্ভুক্ত।
+Owner-এর configured Git identity ও existing Conventional Commit style ব্যবহৃত হয়েছে; force push, reset, clean, amend, history rewrite, release, visibility change বা manual CI dispatch হয়নি। এই report source commit-এ included; post-push evidence update-ও সাধারণ commit/push-এর অন্তর্ভুক্ত।
 
 ## Uploaded scope এবং file inventory
 
@@ -61,7 +63,7 @@ Phase 1–6 implementation এবং migrations **1–21** সংরক্ষি
 | Backend static checks | Matching `go vet` **Passed** |
 | Schema/readiness/isolation | **Passed**, existing isolated staging; internal services unpublished, loopback-only edge |
 | Optional-edge cleanup | **Passed**, `connector=already-exited`, edge stopped, localhost restored, **0 cloudflared processes** |
-| Source/history/private-value scans | নিচে audit evidence; staged/new commits publication-এর আগে scan করা হয় |
+| Source/history/private-value scans | Working ও indexed tree, staged diff ও ছয়-commit history scan **0 findings**; **14 known private credential values, 0 matches**; private visitor ও actual runtime hostname comparisons clear |
 
 Full Go suite, frontend build বা full Playwright এই script/documentation-only synchronization-এ পুনরায় চালানো হয়নি; [আগের report](phase-7-github-sync-report.md)-এর ফলাফল historical baseline, current execution নয়। Physical Ctrl+C/mobile/Cloudflare behavior-কে offline mocks দিয়ে verified বলা হয়নি।
 
@@ -77,15 +79,15 @@ Private runtime directory Git-ignored থাকে। Sensitive material বা�
 
 Examples/tests-এ `.test` identities ও synthetic hostname strings actual visitor/live URL নয়।
 
-Existing local Gitleaks দিয়ে proposed working source, staged content ও committed history পরীক্ষা; private known-secret, visitor ও actual runtime hostname comparison শুধু memory-তে হয়। কোনো secret value print, report বা scanner service-এ পাঠানো হয় না। Scan finding থাকলে publication বন্ধ হবে; zero findings unknown secret absence-এর absolute guarantee নয়।
+Existing local Gitleaks দিয়ে proposed working source, indexed content, staged diff ও committed history পরীক্ষা হয়েছে; private known-secret, visitor ও actual runtime hostname comparison শুধু memory-তে হয়েছে। কোনো secret value print, report বা scanner service-এ পাঠানো হয়নি। প্রথম report scan-এ ordinary credential-category prose-কে generic rule শনাক্ত করেছিল; authored text পরীক্ষা করে false positive নিশ্চিত হয়েছে, prose পরিষ্কারভাবে পুনর্লিখে re-scan pass করেছে। কোনো scanner rule suppression/security bypass যোগ হয়নি। Zero findings unknown secret absence-এর absolute guarantee নয়। Evidence-only follow-up commit-ও push-এর আগে scan করা হয়।
 
-Native `lastbite`, isolated `lastbite_staging`, Redis, accounts/verification statuses, Claim/listing data, credentials ও Docker volumes reset/delete/alter করা হয়নি। Publication-time baseline hash দিয়ে original private credential/certificate/visitor files ও **42 migration SQL files** যাচাই করা হয়; indexed migration blobs-ও original bytes-এর সঙ্গে মেলানো হয়। Routine optional-edge state transitions ছাড়া application data mutation নেই।
+Native `lastbite`, isolated `lastbite_staging`, Redis, accounts/verification statuses, Claim/listing data, credentials ও Docker volumes reset/delete/alter করা হয়নি। Publication-time baseline hash দিয়ে original private credential/certificate/visitor files ও **42 migration SQL files** অপরিবর্তিত verified; indexed migration blobs-ও original bytes-এর সঙ্গে অভিন্ন। Routine optional-edge state transitions ছাড়া application data mutation নেই।
 
 **Mailpit default**। Real Google SMTP mode enable হয়নি, নতুন external email পাঠানো হয়নি। Public tunnel start হয়নি; validation-এর সময় শুধু closed loopback edge উঠিয়ে আবার stop করা হয়েছে। No deployment, purchase, domain, paid service বা paid CI activation।
 
 ## GitHub Actions
 
-Existing workflow `workflow_dispatch`-only; trigger অপরিবর্তিত। কোনো manual dispatch বা paid CI enable হয়নি। Authenticated baseline API-তে বর্তমান baseline commit-এর **0 runs**; historical initial run `41991499607` ছিল **failure**, সেটি নতুন source-এর ফলাফল নয়। নতুন commit-এর actual hosted status post-push evidence-এ থাকবে; hosted CI passed দাবি করা হচ্ছে না।
+Existing workflow `workflow_dispatch`-only; trigger অপরিবর্তিত। কোনো manual dispatch বা paid CI enable হয়নি। Authenticated post-push API-তে নতুন source commit-এর **0 runs**: **Not started / deferred**। Historical initial run `41991499607` ছিল **failure**, সেটি নতুন source-এর ফলাফল নয়। Hosted CI passed দাবি করা হচ্ছে না; report-bearing final commit-এর status-ও final verification-এ দেখা হয়।
 
 ## Remaining work এবং next step
 
@@ -99,4 +101,15 @@ Existing workflow `workflow_dispatch`-only; trigger অপরিবর্তি�
 
 ## Post-push verification
 
-Pending actual source commit, staged/history scan, ordinary push এবং authenticated remote SHA/tree comparison। Report-bearing evidence commit-ও ordinary push ও final verification-এর অন্তর্ভুক্ত হবে।
+Ordinary authenticated push `origin/main`-কে `bcc117e` থেকে `41e6950`-এ advanced করেছে। স্বাধীন GitHub API verification-এ:
+
+- Repository **Private**, correct owner account ও branch `main`।
+- Source local HEAD = remote main = **`41e6950a678ce33e6dd1aa5543eaf503a58762c9`**।
+- **257 remote files**, local committed tree-এর সঙ্গে **0 path differences**।
+- **9 distinct changed files**: 6 নতুন, 3 modified; কোনো source deletion নেই। Evidence-only follow-up শুধু এই report বদলায়।
+- প্রত্যাশিত controller/helpers/tests, Caddy/Compose overlay, acceptance/runbook এবং এই sync report সব remote-এ present।
+- **42 migration SQL files** present; **0 private runtime path matches**। Scanned committed content-এ known reusable private credentials পাওয়া যায়নি।
+- Source push-এর পরে Git working tree clean, ahead/behind **0/0**।
+- নতুন source SHA-তে hosted Actions run **0**; dispatch করা হয়নি।
+
+Report-bearing follow-up commit-ও scan, ordinary push এবং independent remote equality/tree verification-এর পরে final completion দেওয়া হয়। Source hash উপরে immutable verified evidence হিসেবে রাখা হয়েছে; সর্বশেষ report-bearing SHA এই file-এর linked Git history এবং final completion response-এ পাওয়া যাবে। **GitHub source publication verified; hosted CI pass এবং stable Cloudflare session/পূর্ণ mobile acceptance এখনও verified নয়।**
