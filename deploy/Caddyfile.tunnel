@@ -3,8 +3,23 @@
 }
 :443 {
   tls /certs/frontend.crt /certs/frontend.key
+  # Intentionally exclude the entire request and response headers: no URLs,
+  # cookies, visitor addresses, tokens, IPs or authentication evidence in logs.
+  log {
+    output stdout
+    format filter {
+      wrap json
+      fields {
+        request delete
+        resp_headers delete
+        user_id delete
+      }
+    }
+  }
   route {
+  header X-LastBite-Tunnel-Edge "lastbite-staging"
   @disabled expression `"{$TUNNEL_ENABLED:false}" != "true"`
+  header @disabled X-LastBite-Tunnel-Gate "closed"
   respond @disabled "Temporary access is not activated." 503
   @diagnostics path /api/v1/admin/operations* /ready /live /health
   respond @diagnostics 404

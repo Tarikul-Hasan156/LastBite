@@ -1,0 +1,8 @@
+# Only the interactive protected tunnel controller sets this exact private origin.
+services:
+  backend:
+    environment:
+      APP_ORIGIN: ${TUNNEL_APP_ORIGIN:?interactive controller required}
+  worker:
+    environment:
+      APP_ORIGIN: ${TUNNEL_APP_ORIGIN:?interactive controller required}
