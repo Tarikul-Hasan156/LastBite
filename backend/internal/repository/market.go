@@ -19,11 +19,15 @@ type scanner interface{ Scan(...any) error }
 
 const postColumns = `p.id,p.seller_id,COALESCE(p.title,''),COALESCE(p.description,''),COALESCE(p.food_category,''),COALESCE(p.post_type,''),p.unit_price,COALESCE(p.total_quantity,0),COALESCE(p.remaining_quantity,0),p.max_per_user,p.pickup_start,p.pickup_end,p.cooked_at,COALESCE(p.consume_within_hours,0),COALESCE(p.storage_type,''),COALESCE(p.ingredients,''),COALESCE(p.allergens,JSON_ARRAY()),p.status,p.version,COALESCE(p.pickup_address,''),COALESCE(p.city,''),COALESCE(p.area,''),p.material_edited_at,p.deleted_at,p.created_at,p.updated_at,s.shop_name`
 
-func scanPost(s scanner) (model.Post, error) {
+func scanPost(s scanner, deadline ...bool) (model.Post, error) {
 	var p model.Post
 	var price sql.NullString
 	var allergens []byte
-	e := s.Scan(&p.ID, &p.SellerID, &p.Title, &p.Description, &p.Category, &p.Type, &price, &p.Total, &p.Remaining, &p.MaxPerUser, &p.PickupStart, &p.PickupEnd, &p.CookedAt, &p.ConsumeHours, &p.Storage, &p.Ingredients, &allergens, &p.Status, &p.Version, &p.Address, &p.City, &p.Area, &p.MaterialEditedAt, &p.DeletedAt, &p.CreatedAt, &p.UpdatedAt, &p.ShopName)
+	args := []any{&p.ID, &p.SellerID, &p.Title, &p.Description, &p.Category, &p.Type, &price, &p.Total, &p.Remaining, &p.MaxPerUser, &p.PickupStart, &p.PickupEnd, &p.CookedAt, &p.ConsumeHours, &p.Storage, &p.Ingredients, &allergens, &p.Status, &p.Version, &p.Address, &p.City, &p.Area, &p.MaterialEditedAt, &p.DeletedAt, &p.CreatedAt, &p.UpdatedAt, &p.ShopName}
+	if len(deadline) > 0 && deadline[0] {
+		args = append(args, &p.ConsumeBy)
+	}
+	e := s.Scan(args...)
 	if e != nil {
 		return p, e
 	}
@@ -38,14 +42,16 @@ func scanPost(s scanner) (model.Post, error) {
 	}
 	p.Images = []model.FoodImage{}
 	p.Warnings = []string{}
+	p.Reference = model.RecordReference("FOOD", p.ID)
 	return p, nil
 }
 func (r Market) Post(ctx context.Context, q Queryer, id uint64, lock bool) (model.Post, error) {
+	columns, deadline := r.columns(ctx, q)
 	suffix := ""
 	if lock {
 		suffix = " FOR UPDATE"
 	}
-	p, e := scanPost(q.QueryRowContext(ctx, `SELECT `+postColumns+` FROM posts p JOIN seller_profiles s ON s.user_id=p.seller_id WHERE p.id=?`+suffix, id))
+	p, e := scanPost(q.QueryRowContext(ctx, `SELECT `+columns+` FROM posts p JOIN seller_profiles s ON s.user_id=p.seller_id WHERE p.id=?`+suffix, id), deadline)
 	if e != nil {
 		return p, e
 	}
@@ -101,6 +107,7 @@ func (r Market) Profile(ctx context.Context, q Queryer, id uint64, lock bool) (m
 	}
 	var p model.SellerProfile
 	e := q.QueryRowContext(ctx, `SELECT user_id,shop_name,address,COALESCE(city,''),COALESCE(area,''),COALESCE(shop_phone,''),verification_status,COALESCE(rejection_reason,''),verified_at,updated_at FROM seller_profiles WHERE user_id=?`+suffix, id).Scan(&p.UserID, &p.ShopName, &p.Address, &p.City, &p.Area, &p.ShopPhone, &p.Status, &p.RejectionReason, &p.VerifiedAt, &p.UpdatedAt)
+	p.Reference = model.RecordReference("SHOP", p.UserID)
 	return p, e
 }
 func (r Market) Application(ctx context.Context, id uint64) (model.VerificationApplication, error) {
@@ -152,11 +159,12 @@ func (r Market) Applications(ctx context.Context, status string, page, limit int
 	return items, total, rows.Err()
 }
 func (r Market) List(ctx context.Context, f model.PostFilter) (model.PostPage, error) {
+	columns, deadline := r.columns(ctx, r.DB)
 	where := []string{"p.deleted_at IS NULL"}
 	args := []any{}
 	if f.Public {
 		where = append(where, `p.status='live' AND p.remaining_quantity>0 AND p.pickup_end>UTC_TIMESTAMP(3) AND u.status='active' AND u.email_verified_at IS NOT NULL AND s.verification_status='approved'`)
-	} else {
+	} else if !f.Admin {
 		where = append(where, "p.seller_id=?")
 		args = append(args, f.SellerID)
 	}
@@ -171,9 +179,29 @@ func (r Market) List(ctx context.Context, f model.PostFilter) (model.PostPage, e
 		where = append(where, `(p.title LIKE ? ESCAPE '=' OR s.shop_name LIKE ? ESCAPE '=')`)
 		args = append(args, "%"+term+"%", "%"+term+"%")
 	}
+	if f.Storage != "" {
+		where = append(where, "p.storage_type=?")
+		args = append(args, f.Storage)
+	}
+	if f.ConsumeWithin > 0 {
+		where = append(where, "p.consume_within_hours<=?")
+		args = append(args, f.ConsumeWithin)
+	}
 	if f.MaxPrice != "" {
 		where = append(where, "COALESCE(p.unit_price,0)<=CAST(? AS DECIMAL(10,2))")
 		args = append(args, f.MaxPrice)
+	}
+	if f.Public && f.SellerID != 0 {
+		where = append(where, "p.seller_id=?")
+		args = append(args, f.SellerID)
+	}
+	if f.PickupFrom != nil && f.PickupTo != nil {
+		where = append(where, "p.pickup_start<? AND p.pickup_end>?")
+		args = append(args, *f.PickupTo, *f.PickupFrom)
+	}
+	if f.EndingWithinMinutes > 0 {
+		where = append(where, "p.pickup_end<=UTC_TIMESTAMP(3)+INTERVAL ? MINUTE")
+		args = append(args, f.EndingWithinMinutes)
 	}
 	joins := ` FROM posts p JOIN seller_profiles s ON s.user_id=p.seller_id JOIN users u ON u.id=p.seller_id WHERE ` + strings.Join(where, " AND ")
 	var total int64
@@ -188,14 +216,14 @@ func (r Market) List(ctx context.Context, f model.PostFilter) (model.PostPage, e
 		order = "COALESCE(p.unit_price,0),p.id"
 	}
 	listArgs := append(append([]any{}, args...), f.Limit, (f.Page-1)*f.Limit)
-	rows, e := r.DB.QueryContext(ctx, `SELECT `+postColumns+joins+` ORDER BY `+order+` LIMIT ? OFFSET ?`, listArgs...)
+	rows, e := r.DB.QueryContext(ctx, `SELECT `+columns+joins+` ORDER BY `+order+` LIMIT ? OFFSET ?`, listArgs...)
 	if e != nil {
 		return model.PostPage{}, e
 	}
 	items := []model.Post{}
 	var ids []uint64
 	for rows.Next() {
-		p, e := scanPost(rows)
+		p, e := scanPost(rows, deadline)
 		if e != nil {
 			rows.Close()
 			return model.PostPage{}, e
@@ -265,7 +293,24 @@ func (r Market) WritePost(ctx context.Context, tx *sql.Tx, p model.Post, expecte
 	if n != 1 {
 		return sql.ErrNoRows
 	}
+	_, deadline := r.columns(ctx, tx)
+	if deadline {
+		if _, e = tx.ExecContext(ctx, `UPDATE posts SET consume_by=? WHERE id=?`, p.ConsumeBy, p.ID); e != nil {
+			return e
+		}
+	} else if p.ConsumeBy != nil {
+		return fmt.Errorf("declared deadline requires migration 22")
+	}
 	return nil
+}
+
+// Reads remain backward compatible while the nullable forward migration is staged.
+func (r Market) columns(ctx context.Context, q Queryer) (string, bool) {
+	var n int
+	if q.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='posts' AND column_name='consume_by'`).Scan(&n) == nil && n == 1 {
+		return postColumns + ",p.consume_by", true
+	}
+	return postColumns, false
 }
 func nullablePositive(n int64) any {
 	if n == 0 {

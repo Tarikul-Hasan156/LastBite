@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { useResource, FoodPost } from "./market";
 export type Reservation = {
+  reference?: string;
   id: string;
   post_id: string;
   seller_id: string;
@@ -18,6 +19,7 @@ export type Reservation = {
   pickup_start: string | null;
   pickup_end: string | null;
   reserved_at: string;
+  verification_locked_until?: string | null;
   pickup_code?: string;
   qr_value?: string;
   cancel_without_penalty: boolean;

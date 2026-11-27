@@ -31,10 +31,11 @@ var marketConflict = &MarketError{409, "VERSION_CONFLICT", "This record changed.
 var marketInternal = &MarketError{503, "MARKET_UNAVAILABLE", "The request could not be completed. Please try again."}
 
 type Market struct {
-	Repo     repository.Market
-	Config   config.MarketConfig
-	EmailKey []byte
-	Clock    func() time.Time
+	PublicCache *PublicBrowseCache
+	Repo        repository.Market
+	Config      config.MarketConfig
+	EmailKey    []byte
+	Clock       func() time.Time
 }
 
 func (m Market) now() time.Time {

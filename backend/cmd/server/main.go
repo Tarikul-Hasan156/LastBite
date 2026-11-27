@@ -112,8 +112,12 @@ func main() {
 		})
 		app = mux
 	}
+	address := ":" + cfg.AppPort
+	if os.Getenv("APP_ENV") == "test" {
+		address = "127.0.0.1:" + cfg.AppPort
+	}
 	srv := &http.Server{
-		Addr:              ":" + cfg.AppPort,
+		Addr:              address,
 		Handler:           app,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,

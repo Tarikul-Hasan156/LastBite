@@ -5,16 +5,39 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth, ApiError } from "@/lib/auth";
-import { marketRequest, FoodPost, dhakaDate, dhakaTime } from "@/lib/market";
+import {
+  marketRequest,
+  FoodPost,
+  dhakaDate,
+  dhakaTime,
+  pickupWindowLabel,
+} from "@/lib/market";
 import {
   Reservation,
   ReservationsPage,
   claimStatus,
   useLiveResource,
 } from "@/lib/claims";
-import { useDemo } from "@/lib/demo";
 import { Empty, Modal, PageTitle, Logo } from "./ui";
+import { RecordReference } from "./record-reference";
 import { ClaimReview } from "./reviews";
+import { SellerOrders } from "./seller-orders";
+import { SellerReservationPage } from "./seller-reservation";
+import {
+  CalendarDays,
+  MapPin,
+  CreditCard,
+  Info,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import {
+  ConsumerReservations,
+  ReservationSuccess,
+  ReservationStatus,
+  canCancelReservation,
+  useReservationCancellation,
+} from "./reservation-ui";
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "Unable to complete this request.";
 function Amount({ claim: c }: { claim: Reservation }) {
@@ -33,12 +56,7 @@ function reservationTotal(p: FoodPost, quantity: number) {
   );
 }
 function PickupWindow({ claim: c }: { claim: Reservation }) {
-  return (
-    <>
-      {dhakaDate(c.pickup_start)} · {dhakaTime(c.pickup_start)}–
-      {dhakaTime(c.pickup_end)} (Dhaka)
-    </>
-  );
+  return <>{pickupWindowLabel(c.pickup_start, c.pickup_end)}</>;
 }
 export function ReserveFood({
   post: p,
@@ -50,15 +68,18 @@ export function ReserveFood({
   const auth = useAuth();
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
+  const [successClaim, setSuccessClaim] = useState<Reservation | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submission = useRef(false);
   const [error, setError] = useState("");
   const pending = useRef<{
     key: string;
     payload: { quantity: number; post_version: number };
   } | null>(null);
   async function reserve() {
-    if (busy || !auth.user) return;
+    if (submission.current || busy || !auth.user) return;
+    submission.current = true;
     setBusy(true);
     setError("");
     const storageKey =
@@ -94,17 +115,22 @@ export function ReserveFood({
       try {
         sessionStorage.setItem(storageKey, JSON.stringify(pending.current));
       } catch {}
-      const response = await marketRequest<{ claim: Reservation }>(
-        "/posts/" + p.id + "/claims",
-        pending.current.payload,
-        "POST",
-        { "Idempotency-Key": pending.current.key },
-      );
+      const response = await marketRequest<{
+        claim: Reservation;
+        replayed?: boolean;
+      }>("/posts/" + p.id + "/claims", pending.current.payload, "POST", {
+        "Idempotency-Key": pending.current.key,
+      });
       try {
         sessionStorage.removeItem(storageKey);
       } catch {}
       pending.current = null;
-      router.push("/ticket/" + response.claim.id);
+      if (response.replayed) {
+        router.push("/ticket/" + response.claim.id);
+      } else {
+        setOpen(false);
+        setSuccessClaim(response.claim);
+      }
     } catch (e) {
       if (
         e instanceof ApiError &&
@@ -124,11 +150,25 @@ export function ReserveFood({
       setError(message(e));
       reload();
     } finally {
+      submission.current = false;
       setBusy(false);
     }
   }
   return (
     <>
+      {successClaim && (
+        <Modal
+          title="Reservation confirmed"
+          onClose={() => {
+            setSuccessClaim(null);
+            reload();
+          }}
+          className="reservation-success"
+        >
+          <ReservationSuccess claim={successClaim} />
+        </Modal>
+      )}
+
       <label className="field">
         Quantity
         <input
@@ -141,13 +181,24 @@ export function ReserveFood({
           disabled={busy}
         />
       </label>
+      <p
+        className={
+          "reservation-total" + (p.post_type === "free" ? " free-total" : "")
+        }
+        aria-live="polite"
+      >
+        Total at pickup: <strong>{reservationTotal(p, quantity)}</strong>
+      </p>
       <button
         className="button"
         disabled={
           auth.loading ||
           busy ||
           p.status !== "live" ||
-          p.remaining_quantity < 1
+          p.remaining_quantity < 1 ||
+          !Number.isInteger(quantity) ||
+          quantity < 1 ||
+          quantity > Math.min(p.max_per_user, p.remaining_quantity)
         }
         onClick={() => {
           if (!auth.user) {
@@ -172,47 +223,141 @@ export function ReserveFood({
       {open && (
         <Modal
           title="Confirm reservation"
+          className="reservation-confirm"
+          trapFocus
           onClose={() => {
             if (!busy) setOpen(false);
           }}
         >
-          <p>
-            {p.title} · {quantity} portions · {reservationTotal(p, quantity)}
-          </p>
-          <p>
+          <div className="rc-food">
+            {p.images[0] && (
+              <img
+                src={p.images[0].thumbnail_url || p.images[0].url}
+                alt={p.title}
+              />
+            )}
+            <div>
+              <h3>{p.title}</h3>
+              <p>{p.shop_name}</p>
+              {(p.area || p.city) && (
+                <p className="rc-location">
+                  <MapPin size={16} />
+                  {[p.area, p.city].filter(Boolean).join(", ")}
+                </p>
+              )}
+            </div>
+            <span className="rc-mode">
+              {p.post_type === "free" ? "Free" : "Paid"}
+            </span>
+          </div>
+          <div className="rc-amounts">
+            <div>
+              <span>Quantity</span>
+              <strong>
+                {quantity} {quantity === 1 ? "portion" : "portions"}
+              </strong>
+            </div>
+            <div>
+              <span>Price per portion</span>
+              <strong>
+                {p.post_type === "free" ? "Free" : "BDT " + p.unit_price}
+              </strong>
+            </div>
+            <div className="rc-total">
+              <span>Total payable</span>
+              <strong>
+                {p.post_type === "free"
+                  ? "BDT 0.00"
+                  : reservationTotal(p, quantity)}
+              </strong>
+            </div>
+          </div>
+          <div className="rc-pickup">
+            <CalendarDays />
+            <div>
+              <span>Pickup date</span>
+              <strong>
+                {p.pickup_start
+                  ? new Date(p.pickup_start).toLocaleDateString("en-GB", {
+                      timeZone: "Asia/Dhaka",
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })
+                  : "Unavailable"}
+              </strong>
+            </div>
+            <div>
+              <span>Pickup time (Dhaka)</span>
+              <strong>
+                {p.pickup_start &&
+                p.pickup_end &&
+                dhakaDate(p.pickup_start) !== dhakaDate(p.pickup_end)
+                  ? pickupWindowLabel(p.pickup_start, p.pickup_end)
+                  : `${dhakaTime(p.pickup_start)} – ${dhakaTime(p.pickup_end)}`}
+              </strong>
+            </div>
+          </div>
+          <p className="rc-payment">
+            <Info size={20} />
             {p.post_type === "free"
               ? "No payment is required."
               : "Pay the reserved amount directly to the Seller at pickup. No online payment is collected."}
           </p>
-          <p>
-            {dhakaDate(p.pickup_start)} · {dhakaTime(p.pickup_start)}–
-            {dhakaTime(p.pickup_end)} (Dhaka)
-          </p>
-          <p>Review the ingredients and allergens before reserving.</p>
+          <details className="rc-safety">
+            <summary>
+              Review the ingredients and allergens before reserving.
+            </summary>
+            <p>
+              <strong>Ingredients:</strong> {p.ingredients || "Not specified"}
+            </p>
+            <p>
+              <strong>Allergens:</strong>{" "}
+              {p.allergens?.join(", ") || "Not specified"}
+            </p>
+          </details>
           {error && (
             <p className="form-error" role="alert">
               {error}
             </p>
           )}
-          <button
-            className="button"
-            disabled={
-              busy ||
-              !Number.isInteger(quantity) ||
-              quantity < 1 ||
-              quantity > Math.min(p.max_per_user, p.remaining_quantity)
-            }
-            onClick={() => void reserve()}
-          >
-            {busy ? "Reserving…" : "Confirm reservation"}
-          </button>
+          <div className="rc-actions">
+            <button
+              type="button"
+              className="button outline danger"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="button"
+              disabled={
+                busy ||
+                !Number.isInteger(quantity) ||
+                quantity < 1 ||
+                quantity > Math.min(p.max_per_user, p.remaining_quantity)
+              }
+              onClick={() => void reserve()}
+            >
+              {busy ? "Reserving…" : "Confirm reservation"}
+            </button>
+          </div>
         </Modal>
       )}
     </>
   );
 }
-export function Orders() {
-  return <ReservationList seller={false} />;
+export function Orders({ history = false }: { history?: boolean }) {
+  return (
+    <ConsumerReservations
+      key={history ? "history" : "active"}
+      history={history}
+      renderTicket={(id, onUpdated) => (
+        <PickupTicket key={id} id={id} embedded onUpdated={onUpdated} />
+      )}
+    />
+  );
 }
 export function Notifications() {
   return (
@@ -225,26 +370,48 @@ export function Notifications() {
     </>
   );
 }
-export function SellerReservations({ collect = false }: { collect?: boolean }) {
-  return <ReservationList seller collect={collect} />;
+export function SellerReservations({
+  collect = false,
+  today = false,
+}: {
+  collect?: boolean;
+  today?: boolean;
+}) {
+  return <SellerOrders collect={collect} today={today} />;
 }
 function ReservationList({
+  today = false,
   seller,
   collect = false,
   compact = false,
+  history = false,
 }: {
+  today?: boolean;
   seller: boolean;
   collect?: boolean;
   compact?: boolean;
+  history?: boolean;
 }) {
-  const [filter, setFilter] = useState("active");
+  const [searchDraft, setSearchDraft] = useState({
+    search: "",
+    status: "",
+    from: "",
+    to: "",
+    sort: "newest",
+  });
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [filter, setFilter] = useState(
+    today ? "today" : history ? "history" : "active",
+  );
   const [page, setPage] = useState(1);
   const r = useLiveResource<ReservationsPage>(
     (seller ? "/seller" : "/consumer") +
       "/claims?filter=" +
       filter +
       "&page=" +
-      page,
+      page +
+      (seller ? appliedSearch : ""),
   );
   const [selected, setSelected] = useState<string | null>(null);
   return (
@@ -264,6 +431,130 @@ function ReservationList({
               : "Your reserved food and reservation history."
           }
         />
+      )}
+      {seller && (
+        <form
+          className="search-panel panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearchError("");
+            if (
+              !!searchDraft.from != !!searchDraft.to ||
+              (searchDraft.from && searchDraft.to < searchDraft.from)
+            ) {
+              setSearchError("Choose a valid pickup date range.");
+              return;
+            }
+            const params = new URLSearchParams({
+              search: searchDraft.search.trim(),
+              status: searchDraft.status,
+              sort: searchDraft.sort,
+            });
+            if (searchDraft.from) {
+              params.set("pickup_from", searchDraft.from + "T00:00:00+06:00");
+              const end = new Date(searchDraft.to + "T00:00:00+06:00");
+              params.set(
+                "pickup_to",
+                new Date(end.getTime() + 86400000).toISOString(),
+              );
+            }
+            setAppliedSearch("&" + params);
+            setFilter("");
+            setPage(1);
+          }}
+        >
+          <div className="form-grid">
+            <label className="field">
+              Search reservations
+              <input
+                value={searchDraft.search}
+                maxLength={120}
+                placeholder="Food title or reservation reference"
+                onChange={(e) =>
+                  setSearchDraft({ ...searchDraft, search: e.target.value })
+                }
+              />
+            </label>
+            <label className="field">
+              Reservation status
+              <select
+                value={searchDraft.status}
+                onChange={(e) =>
+                  setSearchDraft({ ...searchDraft, status: e.target.value })
+                }
+              >
+                <option value="">All statuses</option>
+                {Object.entries(claimStatus).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Pickup from
+              <input
+                type="date"
+                value={searchDraft.from}
+                onChange={(e) =>
+                  setSearchDraft({ ...searchDraft, from: e.target.value })
+                }
+              />
+            </label>
+            <label className="field">
+              Pickup through
+              <input
+                type="date"
+                value={searchDraft.to}
+                onChange={(e) =>
+                  setSearchDraft({ ...searchDraft, to: e.target.value })
+                }
+              />
+            </label>
+            <label className="field">
+              Sort reservations
+              <select
+                value={searchDraft.sort}
+                onChange={(e) =>
+                  setSearchDraft({ ...searchDraft, sort: e.target.value })
+                }
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="pickup">Pickup time</option>
+              </select>
+            </label>
+          </div>
+          <div className="button-row">
+            <button className="button" type="submit">
+              Search reservations
+            </button>
+            <button
+              className="button outline"
+              type="button"
+              onClick={() => {
+                setSearchDraft({
+                  search: "",
+                  status: "",
+                  from: "",
+                  to: "",
+                  sort: "newest",
+                });
+                setAppliedSearch("");
+                setSearchError("");
+                setFilter(today ? "today" : "active");
+                setPage(1);
+              }}
+            >
+              Clear Filters
+            </button>
+          </div>
+          {searchError && (
+            <p role="alert" className="form-error">
+              {searchError}
+            </p>
+          )}
+        </form>
       )}
       <div className="button-row">
         {[
@@ -358,19 +649,33 @@ function ReservationList({
             r.reload();
           }}
         >
-          <SellerPickup id={selected} onCollected={r.reload} />
+          <SellerReservationPage id={selected} verify onCollected={r.reload} />
         </Modal>
       )}
     </>
   );
 }
-export function PickupTicket({ id }: { id: string }) {
+export function PickupTicket({
+  id,
+  embedded = false,
+  onUpdated,
+}: {
+  id: string;
+  embedded?: boolean;
+  onUpdated?: () => void;
+}) {
   const r = useLiveResource<{ claim: Reservation }>(
     "/consumer/claims/" + encodeURIComponent(id),
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const { notify } = useDemo();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const cancellation = useReservationCancellation(() => {
+    r.reload();
+    onUpdated?.();
+  });
   if (r.loading && !r.data) return <p role="status">Loading Pickup Ticket…</p>;
   if (r.error || !r.data)
     return (
@@ -384,47 +689,46 @@ export function PickupTicket({ id }: { id: string }) {
       </Empty>
     );
   const c = r.data.claim;
-  async function cancel() {
-    if (!confirm("Cancel this reservation? This cannot be undone.")) return;
-    setBusy(true);
-    setError("");
-    try {
-      await marketRequest("/consumer/claims/" + c.id + "/cancel", {});
-      notify("Reservation cancelled.");
-      r.reload();
-    } catch (e) {
-      setError(message(e));
-      r.reload();
-    } finally {
-      setBusy(false);
-    }
-  }
+  const locked =
+    !!c.verification_locked_until &&
+    Date.parse(c.verification_locked_until) > now;
+  const credentials =
+    c.status === "reserved" &&
+    !!c.pickup_end &&
+    Date.parse(c.pickup_end) > now &&
+    !locked &&
+    !!c.pickup_code &&
+    !!c.qr_value;
   return (
-    <div className="ticket-page">
-      <Link href="/orders" className="back-link">
-        ← My Reservations
-      </Link>
-      <div className="ticket-title">
-        <h1>Pickup Ticket</h1>
-        <p>
-          {c.moderation_cancelled
-            ? "Cancelled by LastBite moderation"
-            : claimStatus[c.status]}
-        </p>
+    <div
+      className={
+        "ticket-page reservation-ticket-page" +
+        (embedded ? " ticket-embedded" : "")
+      }
+    >
+      {!embedded && (
+        <>
+          <Link href="/orders" className="back-link">
+            ← My Reservations
+          </Link>
+          <h1 className="reservation-ticket-heading">Pickup Ticket</h1>
+        </>
+      )}
+      <div className="reservation-ticket-status">
+        <ReservationStatus claim={c} />
       </div>
       <article className="pickup-ticket">
         <div className="ticket-top">
           <Logo />
-          <span className={"status " + c.status}>
-            {c.moderation_cancelled
-              ? "Cancelled by LastBite moderation"
-              : claimStatus[c.status]}
-          </span>
+          <ReservationStatus claim={c} />
         </div>
+        <RecordReference value={c.reference} label="Reservation reference" />
         <div className="ticket-food">
           {c.snapshot.images?.[0] && (
             <img
-              src={c.snapshot.images[0].thumbnail_url}
+              src={
+                c.snapshot.images[0].thumbnail_url || c.snapshot.images[0].url
+              }
               alt={c.snapshot.title}
             />
           )}
@@ -432,21 +736,24 @@ export function PickupTicket({ id }: { id: string }) {
             <h2>{c.snapshot.title}</h2>
             <p>{c.snapshot.shop_name}</p>
             <strong>
-              {c.quantity} portions · <Amount claim={c} />
+              {c.quantity} {c.quantity === 1 ? "portion" : "portions"} ·{" "}
+              <Amount claim={c} />
             </strong>
           </div>
         </div>
         <div className="ticket-tear" />
         <div className="ticket-code">
-          {c.status === "reserved" && c.pickup_code && c.qr_value ? (
+          {credentials ? (
             <>
               <span className="eyebrow">YOUR PICKUP CODE</span>
               <strong aria-label="Pickup code">{c.pickup_code}</strong>
               <QRCodeSVG
-                value={c.qr_value}
-                size={160}
+                value={c.qr_value!}
+                size={144}
+                marginSize={4}
                 bgColor="#fff"
                 fgColor="#231f1a"
+                title="Private pickup QR code"
               />
               <p>
                 Show this ticket to the Seller. All portions are collected
@@ -455,355 +762,116 @@ export function PickupTicket({ id }: { id: string }) {
             </>
           ) : (
             <p>
-              Pickup credentials are unavailable for this reservation status or
-              pickup window.
+              {locked
+                ? "Pickup verification is temporarily locked. Try again after the verification lock ends."
+                : "Pickup credentials are unavailable for this reservation status or pickup window."}
             </p>
           )}
         </div>
-        <div className="ticket-details">
+      </article>
+      <div className="ticket-details">
+        <div className="reservation-info-row">
+          <CalendarDays aria-hidden="true" />
           <div>
-            <span>
-              Pickup
-              <strong>
-                <PickupWindow claim={c} />
-              </strong>
-            </span>
+            <span>Pickup</span>
+            <strong>
+              <PickupWindow claim={c} />
+            </strong>
           </div>
+        </div>
+        <div className="reservation-info-row">
+          <MapPin aria-hidden="true" />
           <div>
-            <span>
-              Pickup location
-              <strong>
-                {c.snapshot.pickup_address}, {c.snapshot.area},{" "}
-                {c.snapshot.city}
-              </strong>
-            </span>
+            <span>Pickup location</span>
+            <strong>
+              {[c.snapshot.pickup_address, c.snapshot.area, c.snapshot.city]
+                .filter(Boolean)
+                .join(", ")}
+            </strong>
           </div>
-          {c.snapshot.shop_phone && (
+        </div>
+        {c.snapshot.shop_phone && (
+          <div className="reservation-info-row">
+            <Info aria-hidden="true" />
             <div>
-              <span>
-                Shop contact<strong>{c.snapshot.shop_phone}</strong>
-              </span>
+              <span>Shop contact</span>
+              <strong>{c.snapshot.shop_phone}</strong>
             </div>
-          )}
+          </div>
+        )}
+        <div className="reservation-info-row">
+          <CreditCard aria-hidden="true" />
           <div>
             <span>
               {c.snapshot.post_type === "free"
                 ? "No payment required"
                 : "Pay directly to the Seller"}
-              <strong>
-                <Amount claim={c} />
-              </strong>
             </span>
+            <strong>
+              <Amount claim={c} />
+            </strong>
           </div>
-          {c.material_change_post_version && (
-            <p className="notice">
-              The Seller updated this post. Your original order information is
-              preserved. You may cancel without penalty before the pickup window
-              ends.
-            </p>
-          )}
-          <details>
-            <summary>Original food information</summary>
-            <p>Ingredients: {c.snapshot.ingredients || "Not specified"}</p>
-            <p>
-              <strong>
-                Allergens: {c.snapshot.allergens?.join(", ") || "None declared"}
-              </strong>
-            </p>
-            <p>
-              Storage: {c.snapshot.storage_type} · Consume within{" "}
-              {c.snapshot.consume_within_hours} hours
-            </p>
-            <p>
-              Original pickup: {dhakaDate(c.snapshot.pickup_start)} ·{" "}
-              {dhakaTime(c.snapshot.pickup_start)}–
-              {dhakaTime(c.snapshot.pickup_end)}
-            </p>
-          </details>
         </div>
-      </article>
+        {c.material_change_post_version && (
+          <p className="notice">
+            The Seller updated this post. Your original order information is
+            preserved. You may cancel without penalty before the pickup window
+            ends.
+          </p>
+        )}
+        <details>
+          <summary>Original food information</summary>
+          <dl className="reservation-original-info">
+            <div>
+              <dt>Ingredients</dt>
+              <dd>{c.snapshot.ingredients || "Not specified"}</dd>
+            </div>
+            <div>
+              <dt>Allergens</dt>
+              <dd>{c.snapshot.allergens?.join(", ") || "None declared"}</dd>
+            </div>
+            <div>
+              <dt>Storage</dt>
+              <dd>{c.snapshot.storage_type?.replaceAll("_", " ")}</dd>
+            </div>
+            <div>
+              <dt>Consume within</dt>
+              <dd>{c.snapshot.consume_within_hours} hours</dd>
+            </div>
+            <div>
+              <dt>Original pickup</dt>
+              <dd>
+                {pickupWindowLabel(
+                  c.snapshot.pickup_start,
+                  c.snapshot.pickup_end,
+                )}
+              </dd>
+            </div>
+          </dl>
+        </details>
+      </div>
       {c.status === "collected" && <ClaimReview claimID={c.id} />}
-      {error && (
+      {cancellation.error && (
         <p role="alert" className="form-error">
-          {error}
+          {cancellation.error}
         </p>
       )}
-      <div className="button-row">
-        <button className="button outline" onClick={r.reload}>
+      <div className="reservation-ticket-actions">
+        <button className="button" onClick={r.reload}>
+          <RefreshCw size={18} aria-hidden="true" />
           Refresh status
         </button>
-        {c.status === "reserved" && (
+        {canCancelReservation(c, now) && (
           <button
-            className="text-button danger-text"
-            disabled={busy}
-            onClick={() => void cancel()}
+            className="button outline reservation-danger"
+            disabled={!!cancellation.busy}
+            onClick={() => void cancellation.cancel(c)}
           >
+            <Trash2 size={18} aria-hidden="true" />
             Cancel reservation
           </button>
         )}
       </div>
     </div>
-  );
-}
-function SellerPickup({
-  id,
-  onCollected,
-}: {
-  id: string;
-  onCollected: () => void;
-}) {
-  const r = useLiveResource<{ claim: Reservation }>("/seller/claims/" + id);
-  const [mode, setMode] = useState("otp");
-  const [value, setValue] = useState("");
-  const [proof, setProof] = useState("");
-  const [summary, setSummary] = useState<Reservation | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [camera, setCamera] = useState(false);
-  async function verify() {
-    setBusy(true);
-    setError("");
-    setProof("");
-    try {
-      const result = await marketRequest<{
-        claim: Reservation;
-        confirmation_token: string;
-      }>(
-        "/seller/claims/" + id + "/verify",
-        mode === "otp" ? { otp: value } : { qr: value },
-      );
-      setSummary(result.claim);
-      setProof(result.confirmation_token);
-      setValue("");
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function collect() {
-    setBusy(true);
-    setError("");
-    try {
-      await marketRequest("/seller/claims/" + id + "/collect", {
-        confirmation: proof,
-      });
-      setProof("");
-      setSummary(null);
-      r.reload();
-      onCollected();
-    } catch (e) {
-      setProof("");
-      setError(message(e));
-      r.reload();
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (r.loading && !r.data) return <p role="status">Loading reservation…</p>;
-  if (r.error || !r.data)
-    return <p role="alert">{r.error || "Reservation unavailable."}</p>;
-  const c = r.data.claim;
-  return (
-    <>
-      <h2>{c.snapshot.title}</h2>
-      <p>
-        {c.quantity} portions · <Amount claim={c} />
-      </p>
-      <p>
-        <PickupWindow claim={c} />
-      </p>
-      <p>
-        Status:{" "}
-        <strong>
-          {c.moderation_cancelled
-            ? "Cancelled by LastBite moderation"
-            : claimStatus[c.status]}
-        </strong>
-      </p>
-      {c.status === "reserved" &&
-        (proof && summary ? (
-          <section className="notice">
-            <div>
-              <h3>Confirm food handover</h3>
-              <p>
-                {summary.snapshot.title} · {summary.quantity} portions ·{" "}
-                <Amount claim={summary} />
-              </p>
-              <p>
-                Confirm only after handing over all portions. This records
-                collection, not electronic payment processing.
-              </p>
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => void collect()}
-              >
-                Confirm handover
-              </button>
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={() => {
-                  setProof("");
-                  setSummary(null);
-                }}
-              >
-                Verify again
-              </button>
-            </div>
-          </section>
-        ) : (
-          <>
-            <label className="field">
-              Verification method
-              <select
-                aria-label="Verification method"
-                value={mode}
-                onChange={(e) => {
-                  setMode(e.target.value);
-                  setCamera(false);
-                  setError("");
-                  setValue("");
-                  setProof("");
-                }}
-              >
-                <option value="otp">Manual pickup code</option>
-                <option value="qr">QR credential</option>
-              </select>
-            </label>
-            <label className="field">
-              {mode === "otp" ? "Six-digit pickup code" : "QR credential"}
-              <input
-                type="text"
-                autoComplete="off"
-                inputMode={mode === "otp" ? "numeric" : "text"}
-                maxLength={mode === "otp" ? 6 : 127}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-            {mode === "qr" && (
-              <button
-                className="button outline"
-                type="button"
-                onClick={() => {
-                  setError("");
-                  setCamera(!camera);
-                }}
-              >
-                {camera ? "Stop camera" : "Scan QR with camera"}
-              </button>
-            )}
-            {camera && (
-              <QRScanner
-                onRead={(qr) => {
-                  setValue(qr);
-                  setMode("qr");
-                  setCamera(false);
-                }}
-                onError={setError}
-              />
-            )}
-            <button
-              className="button"
-              disabled={busy || !value}
-              onClick={() => void verify()}
-            >
-              {busy ? "Verifying…" : "Verify pickup"}
-            </button>
-          </>
-        ))}
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-function QRScanner({
-  onRead,
-  onError,
-}: {
-  onRead: (value: string) => void;
-  onError: (value: string) => void;
-}) {
-  const video = useRef<HTMLVideoElement>(null);
-  const read = useRef(onRead);
-  const fail = useRef(onError);
-  useEffect(() => {
-    read.current = onRead;
-    fail.current = onError;
-  }, [onRead, onError]);
-  useEffect(() => {
-    let stopped = false;
-    let stream: MediaStream | undefined;
-    let timer: ReturnType<typeof setTimeout>;
-    type Detector = {
-      detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
-    };
-    const DetectorClass = (
-      globalThis as unknown as {
-        BarcodeDetector?: new (options: { formats: string[] }) => Detector;
-      }
-    ).BarcodeDetector;
-    async function start() {
-      if (!DetectorClass || !navigator.mediaDevices?.getUserMedia) {
-        fail.current(
-          "Camera QR scanning is unavailable. Enter the manual pickup code instead.",
-        );
-        return;
-      }
-      try {
-        const detector = new DetectorClass({ formats: ["qr_code"] });
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
-          audio: false,
-        });
-        if (stopped) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        if (video.current) {
-          video.current.srcObject = stream;
-          await video.current.play();
-        }
-        async function scan() {
-          if (stopped) return;
-          try {
-            if (video.current && video.current.readyState >= 2) {
-              const found = await detector.detect(video.current);
-              if (found[0]) {
-                read.current(found[0].rawValue);
-                return;
-              }
-            }
-          } catch {}
-          timer = setTimeout(() => void scan(), 300);
-        }
-        void scan();
-      } catch {
-        fail.current(
-          "Unable to access the camera. Enter the manual pickup code instead.",
-        );
-      }
-    }
-    void start();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, []);
-  return (
-    <video
-      ref={video}
-      playsInline
-      muted
-      className="pickup-camera"
-      aria-label="QR camera preview"
-    />
   );
 }

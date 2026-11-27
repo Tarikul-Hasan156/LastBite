@@ -8,6 +8,7 @@ import (
 	"lastbite/internal/ratelimit"
 	"lastbite/internal/service"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -62,7 +63,22 @@ func (h Claims) List(seller bool) gin.HandlerFunc {
 			middleware.Error(c, 400, "INVALID_INPUT", "Invalid reservation filter.")
 			return
 		}
-		result, e := h.Service.List(c.Request.Context(), middleware.Account(c).ID, seller, filter, p, l)
+		var options []model.ClaimSearch
+		if seller {
+			f := model.ClaimSearch{Query: strings.TrimSpace(c.Query("search")), Status: c.Query("status"), Sort: c.Query("sort")}
+			if c.Query("pickup_from") != "" || c.Query("pickup_to") != "" {
+				from, e1 := time.Parse(time.RFC3339, c.Query("pickup_from"))
+				to, e2 := time.Parse(time.RFC3339, c.Query("pickup_to"))
+				if e1 != nil || e2 != nil {
+					middleware.Error(c, 400, "INVALID_INPUT", "Provide valid pickup range timestamps.")
+					return
+				}
+				f.From = &from
+				f.To = &to
+			}
+			options = append(options, f)
+		}
+		result, e := h.Service.List(c.Request.Context(), middleware.Account(c).ID, seller, filter, p, l, options...)
 		if e != nil {
 			marketFailure(c, e)
 			return

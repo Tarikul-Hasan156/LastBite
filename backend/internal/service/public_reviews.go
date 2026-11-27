@@ -149,7 +149,7 @@ func (s Moderation) CreateReport(ctx context.Context, actor uint64, input Report
 }
 
 // Reviews is an Admin-only inspection list; hidden records remain available.
-func (s Moderation) Reviews(ctx context.Context, admin uint64, status string, page, limit int) ([]model.Review, int64, error) {
+func (s Moderation) Reviews(ctx context.Context, admin uint64, status string, page, limit int, filters ...string) ([]model.Review, int64, error) {
 	if e := s.requireAdmin(ctx, admin); e != nil {
 		return nil, 0, e
 	}
@@ -162,12 +162,37 @@ func (s Moderation) Reviews(ctx context.Context, admin uint64, status string, pa
 		where = "status=?"
 		args = append(args, status)
 	}
+	q, rating, sort := "", "", ""
+	if len(filters) > 0 {
+		q = strings.TrimSpace(filters[0])
+	}
+	if len(filters) > 1 {
+		rating = filters[1]
+	}
+	if len(filters) > 2 {
+		sort = filters[2]
+	}
+	if len([]rune(q)) > 120 || (rating != "" && rating != "1" && rating != "2" && rating != "3" && rating != "4" && rating != "5") || (sort != "" && sort != "newest" && sort != "oldest") {
+		return nil, 0, invalid("Invalid review search, rating or sort.")
+	}
+	if q != "" {
+		where += ` AND (LOCATE(?,COALESCE(body,''))>0 OR seller_user_id IN (SELECT user_id FROM seller_profiles WHERE LOCATE(?,shop_name)>0))`
+		args = append(args, q, q)
+	}
+	if rating != "" {
+		where += ` AND rating=?`
+		args = append(args, rating)
+	}
+	order := " DESC"
+	if sort == "oldest" {
+		order = " ASC"
+	}
 	var total int64
 	if e := s.Market.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews WHERE `+where, args...).Scan(&total); e != nil {
 		return nil, 0, marketInternal
 	}
 	args = append(args, limit, (page-1)*limit)
-	rows, e := s.Market.Repo.DB.QueryContext(ctx, `SELECT id,claim_id,seller_user_id,rating,COALESCE(body,''),status,created_at FROM reviews WHERE `+where+` ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, args...)
+	rows, e := s.Market.Repo.DB.QueryContext(ctx, `SELECT id,claim_id,seller_user_id,rating,COALESCE(body,''),status,created_at FROM reviews WHERE `+where+` ORDER BY created_at`+order+`,id`+order+` LIMIT ? OFFSET ?`, args...)
 	if e != nil {
 		return nil, 0, marketInternal
 	}

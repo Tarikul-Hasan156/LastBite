@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 export type SessionUser = {
+  reference?: string;
+  email?: string;
   id: number;
   name: string;
   role: "consumer" | "seller" | "admin";

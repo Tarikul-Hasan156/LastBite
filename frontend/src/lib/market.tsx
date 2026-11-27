@@ -2,7 +2,9 @@
 import { useEffect, useState, useCallback } from "react";
 import { authRequest, ApiError, currentSession } from "./auth";
 import type { Food } from "./data";
+import { usePublicSeed } from "./public-data";
 export type SellerProfile = {
+  reference?: string;
   user_id: string;
   shop_name: string;
   address: string;
@@ -24,8 +26,10 @@ export type FoodImage = {
   sort_order: number;
 };
 export type FoodPost = {
+  reference?: string;
   id: string;
   seller_id: string;
+  seller_verified?: boolean;
   title: string;
   description: string;
   category: string;
@@ -38,6 +42,7 @@ export type FoodPost = {
   pickup_end: string | null;
   cooked_at: string | null;
   consume_within_hours: number;
+  consume_by?: string | null;
   storage_type: string;
   ingredients: string;
   allergens: string[];
@@ -84,9 +89,10 @@ export async function marketRequest<T>(
   }
 }
 export function useResource<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
+  const seed = usePublicSeed<T>(path);
+  const [data, setData] = useState<T | null>(seed ?? null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!seed);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
@@ -115,15 +121,18 @@ export function useResource<T>(path: string | null) {
       active = false;
     };
   }, [path, revision]);
-  return { data, error, loading, reload, setData };
+  return { data, error, loading: path !== null && loading, reload, setData };
 }
 export function dhakaTime(value: string | null) {
   return value
-    ? new Date(value).toLocaleTimeString("en-GB", {
-        timeZone: "Asia/Dhaka",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+    ? new Date(value)
+        .toLocaleTimeString("en-GB", {
+          timeZone: "Asia/Dhaka",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        })
+        .toUpperCase()
     : "";
 }
 export function dhakaDate(value: string | null) {
@@ -131,8 +140,44 @@ export function dhakaDate(value: string | null) {
     ? new Date(value).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })
     : "";
 }
+// Include the end date when a valid operational window crosses a Dhaka date.
+export function pickupWindowLabel(start: string | null, end: string | null) {
+  if (
+    !start ||
+    !end ||
+    !Number.isFinite(Date.parse(start)) ||
+    !Number.isFinite(Date.parse(end)) ||
+    Date.parse(end) <= Date.parse(start)
+  )
+    return "Pickup time unavailable";
+  const date = (value: string) =>
+    new Date(value).toLocaleDateString("en-US", {
+      timeZone: "Asia/Dhaka",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  return (
+    date(start) +
+    " · " +
+    dhakaTime(start) +
+    " – " +
+    (dhakaDate(start) !== dhakaDate(end) ? date(end) + " · " : "") +
+    dhakaTime(end) +
+    " (Dhaka)"
+  );
+}
 export function localInput(value: string | null) {
-  return value ? dhakaDate(value) + "T" + dhakaTime(value) : "";
+  return value
+    ? dhakaDate(value) +
+        "T" +
+        new Date(value).toLocaleTimeString("en-GB", {
+          timeZone: "Asia/Dhaka",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })
+    : "";
 }
 export function utcInput(value: string) {
   return value ? new Date(value + ":00+06:00").toISOString() : null;
@@ -149,7 +194,7 @@ export function toFood(p: FoodPost): Food {
     quantity: p.remaining_quantity,
     limit: p.max_per_user,
     image: p.images[0]?.thumbnail_url || p.images[0]?.url || "",
-    end: p.pickup_end ? Number(dhakaTime(p.pickup_end).split(":")[0]) : 0,
+    end: p.pickup_end ? (new Date(p.pickup_end).getUTCHours() + 6) % 24 : 0,
     rating: p.rating || "New",
     allergens: p.allergens.join(", "),
     storage: p.storage_type,

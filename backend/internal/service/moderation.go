@@ -10,6 +10,7 @@ import (
 	"lastbite/internal/model"
 	"lastbite/internal/repository"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -109,14 +110,24 @@ func (s Moderation) Warn(ctx context.Context, admin, target uint64, input model.
 		return s.Market.notify(ctx, tx, target, fmt.Sprintf("moderation:warning:%d:%s", target, request), "A message from LastBite moderation", "An Admin issued an account warning. Sign in to LastBite and open Account updates to read it privately. A warning does not automatically suspend your account.", "moderation_warning")
 	})
 }
-func (s Moderation) Users(ctx context.Context, admin uint64, role, status string, page, limit int) ([]model.ManagedUser, int64, error) {
+func (s Moderation) Users(ctx context.Context, admin uint64, role, status string, page, limit int, filters ...string) ([]model.ManagedUser, int64, error) {
 	if e := s.requireAdmin(ctx, admin); e != nil {
 		return nil, 0, e
 	}
 	if (role != "" && role != "consumer" && role != "seller") || (status != "" && status != "active" && status != "suspended") || page < 1 || page > 10000 || limit < 1 || limit > 50 {
 		return nil, 0, invalid("Invalid account filters or pagination.")
 	}
-	return s.repo().Users(ctx, role, status, page, limit)
+	q, verification := "", ""
+	if len(filters) > 0 {
+		q = strings.TrimSpace(filters[0])
+	}
+	if len(filters) > 1 {
+		verification = filters[1]
+	}
+	if len([]rune(q)) > 120 || (verification != "" && verification != "verified" && verification != "unverified") {
+		return nil, 0, invalid("Invalid account search or verification filter.")
+	}
+	return s.repo().Users(ctx, role, status, page, limit, q, verification)
 }
 
 func (s Moderation) requireAdmin(ctx context.Context, admin uint64) error {
@@ -126,11 +137,18 @@ func (s Moderation) requireAdmin(ctx context.Context, admin uint64) error {
 	}
 	return nil
 }
-func (s Moderation) Reports(ctx context.Context, admin uint64, status, target string, page, limit int) ([]model.Report, int64, error) {
+func (s Moderation) Reports(ctx context.Context, admin uint64, status, target string, page, limit int, filters ...string) ([]model.Report, int64, error) {
 	if e := s.requireAdmin(ctx, admin); e != nil {
 		return nil, 0, e
 	}
-	return s.repo().Reports(ctx, status, target, page, limit)
+	q := ""
+	if len(filters) > 0 {
+		q = strings.TrimSpace(filters[0])
+	}
+	if len([]rune(q)) > 120 {
+		return nil, 0, invalid("Search must be at most 120 characters.")
+	}
+	return s.repo().Reports(ctx, status, target, page, limit, q)
 }
 func (s Moderation) Report(ctx context.Context, admin, id uint64) (model.Report, error) {
 	if e := s.requireAdmin(ctx, admin); e != nil {
@@ -228,7 +246,7 @@ func (s Moderation) User(ctx context.Context, admin, id uint64) (model.ManagedUs
 }
 
 func (s Moderation) Notices(ctx context.Context, user uint64, page, limit int) ([]map[string]any, int64, error) {
-	return s.repo().Notices(ctx, user, page, limit)
+	return s.repo().Notices(ctx, user, page, limit, s.Market.now().Add(-30*24*time.Hour))
 }
 
 func (s Moderation) Suspend(ctx context.Context, admin, target uint64, input model.ModerationInput) error {

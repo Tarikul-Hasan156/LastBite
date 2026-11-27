@@ -1,10 +1,9 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
-import { useAuth } from "@/lib/auth";
-import { marketRequest, useResource, dhakaDate } from "@/lib/market";
-import { Modal, PageTitle } from "./ui";
+import { marketRequest, useResource, dhakaDate, dhakaTime } from "@/lib/market";
+import { PageTitle } from "./ui";
 import { ModerationHistory } from "./moderation";
+import { Star, MessageSquare } from "lucide-react";
 
 type Review = {
   id: string;
@@ -15,7 +14,13 @@ type Review = {
   status?: string;
   created_at: string;
 };
-export function PublicReviews({ sellerID }: { sellerID: string }) {
+export function PublicReviews({
+  sellerID,
+  compact = false,
+}: {
+  sellerID: string;
+  compact?: boolean;
+}) {
   const [page, setPage] = useState(1);
   const r = useResource<{
     items: Review[];
@@ -23,19 +28,42 @@ export function PublicReviews({ sellerID }: { sellerID: string }) {
     average: string | null;
   }>(`/sellers/${sellerID}/reviews?page=${page}&limit=10`);
   return (
-    <section className="panel" aria-label="Seller reviews">
-      <h2>Customer reviews</h2>
+    <section
+      className={"panel" + (compact ? " food-reviews-panel" : "")}
+      aria-label="Seller reviews"
+    >
+      <h2>
+        {compact && (
+          <span className="food-section-icon">
+            <Star aria-hidden="true" />
+          </span>
+        )}
+        Customer reviews
+      </h2>
       {r.loading ? (
         <p role="status">Loading reviews…</p>
       ) : r.error ? (
         <p role="alert">{r.error}</p>
       ) : (
         <>
-          <p>
-            {r.data?.average
-              ? `${r.data.average} / 5 · ${r.data.total} reviews`
-              : "No public reviews yet."}
-          </p>
+          <div
+            className={
+              compact && !r.data?.total ? "food-reviews-empty" : undefined
+            }
+          >
+            {compact && !r.data?.total && <MessageSquare aria-hidden="true" />}
+            <p>
+              {r.data?.average
+                ? `${r.data.average} / 5 · ${r.data.total} reviews`
+                : "No public reviews yet."}
+            </p>
+            {compact && !r.data?.total && (
+              <small>
+                Reviews appear here after customers collect and review their
+                food.
+              </small>
+            )}
+          </div>
           {r.data?.items.map((v) => (
             <article key={v.id}>
               <strong>{v.rating} / 5 stars</strong>
@@ -43,124 +71,35 @@ export function PublicReviews({ sellerID }: { sellerID: string }) {
               <small>{dhakaDate(v.created_at)}</small>
             </article>
           ))}
-          <button
-            className="button outline"
-            disabled={page === 1}
-            onClick={() => setPage(page - 1)}
-          >
-            Previous reviews
-          </button>{" "}
-          <button
-            className="button outline"
-            disabled={page * 10 >= (r.data?.total || 0)}
-            onClick={() => setPage(page + 1)}
-          >
-            Next reviews
-          </button>
+          {(!compact || (r.data?.total || 0) > 10) && (
+            <>
+              <button
+                className="button outline"
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous reviews
+              </button>{" "}
+              <button
+                className="button outline"
+                disabled={page * 10 >= (r.data?.total || 0)}
+                onClick={() => setPage(page + 1)}
+              >
+                Next reviews
+              </button>
+            </>
+          )}
         </>
       )}
     </section>
   );
 }
-export function ReportAction({
-  targetID,
-  targetType,
-  ownerID,
-}: {
-  targetID: string;
-  targetType: "post" | "user";
-  ownerID: string;
-}) {
-  const { user } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  if (user?.role === "admin" || String(user?.id) === ownerID) return null;
-  const label = targetType === "post" ? "Report food post" : "Report Seller";
-  return (
-    <>
-      <button
-        className="text-button"
-        onClick={() => {
-          setOpen(true);
-          setError("");
-          setSuccess("");
-        }}
-      >
-        {label}
-      </button>
-      {open && (
-        <Modal
-          title={label}
-          onClose={() => {
-            if (!busy) setOpen(false);
-          }}
-        >
-          {!user ? (
-            <p>
-              <Link href="/login">Sign in</Link> with a verified account to
-              submit a report.
-            </p>
-          ) : success ? (
-            <p role="status">{success}</p>
-          ) : (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setBusy(true);
-                setError("");
-                try {
-                  await marketRequest("/reports", {
-                    target_type: targetType,
-                    target_id: targetID,
-                    reason,
-                  });
-                  setSuccess(
-                    "Your report has been submitted and will be reviewed by our team.",
-                  );
-                } catch (e) {
-                  setError(
-                    e instanceof Error
-                      ? e.message
-                      : "Unable to submit your report.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <p>
-                Your identity is private and is only available to authorized
-                Admin investigators. Reporting does not automatically penalize
-                anyone.
-              </p>
-              <label>
-                Report reason
-                <textarea
-                  required
-                  maxLength={100}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </label>
-              {error && (
-                <p role="alert" className="form-error">
-                  {error}
-                </p>
-              )}
-              <button className="button" disabled={busy || !reason.trim()}>
-                {busy ? "Submitting…" : "Submit report"}
-              </button>
-            </form>
-          )}
-        </Modal>
-      )}
-    </>
-  );
-}
+export { ReportAction } from "./report-action";
 export function AdminReviews() {
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState("");
+  const [rating, setRating] = useState("");
+  const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<Review | null>(null);
@@ -169,72 +108,151 @@ export function AdminReviews() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const r = useResource<{ items: Review[]; total: number }>(
-    `/admin/reviews?status=${status}&page=${page}&limit=20`,
+    `/admin/reviews?status=${status}&page=${page}&limit=20&search=${encodeURIComponent(search)}&rating=${rating}&sort=${sort}`,
   );
   return (
-    <>
+    <div className="aj-reviews">
       <PageTitle title="Review moderation" description="" />
-      <label>
-        Review visibility
-        <select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
+      <div className="aj-filters">
+        <label>
+          Review visibility
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setSelected(null);
+              setPage(1);
+            }}
+          >
+            <option value="">All reviews</option>
+            <option value="visible">Visible</option>
+            <option value="hidden">Hidden</option>
+          </select>
+        </label>
+        <label>
+          Star rating
+          <select
+            value={rating}
+            onChange={(e) => {
+              setRating(e.target.value);
+              setSelected(null);
+              setPage(1);
+            }}
+          >
+            <option value="">All ratings</option>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n} stars
+              </option>
+            ))}
+          </select>
+        </label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearch(draft.trim());
+            setSelected(null);
             setPage(1);
           }}
         >
-          <option value="">All reviews</option>
-          <option value="visible">Visible</option>
-          <option value="hidden">Hidden</option>
-        </select>
-      </label>
-      {r.loading ? (
-        <p role="status">Loading reviews…</p>
-      ) : r.error ? (
-        <p role="alert">{r.error}</p>
-      ) : (
-        <>
-          {!r.data?.items.length && <p>No reviews found.</p>}
-          {r.data?.items.map((v) => (
-            <article className="panel" key={v.id}>
-              <strong>
-                {v.rating} / 5 stars · {v.status}
-              </strong>
-              <p>
-                Seller #{v.seller_id} · Claim #{v.claim_id}
-              </p>
-              <p className="review-body">{v.body}</p>
-              <button
-                className="button outline"
-                onClick={() => {
-                  setSelected(v);
-                  setReason("");
-                  setError("");
-                  setSuccess("");
-                }}
-              >
-                Inspect review
-              </button>
-            </article>
-          ))}
-          <button disabled={page === 1} onClick={() => setPage(page - 1)}>
-            Previous
-          </button>
-          <button
-            disabled={page * 20 >= (r.data?.total || 0)}
-            onClick={() => setPage(page + 1)}
+          <label>
+            Search reviews
+            <input
+              maxLength={120}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Shop name or review text"
+            />
+          </label>
+          <button className="button outline small">Search reviews</button>
+        </form>
+        <label>
+          Sort by
+          <select
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value);
+              setSelected(null);
+              setPage(1);
+            }}
           >
-            Next
-          </button>
-        </>
-      )}
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+      </div>
+      <div className="aj-review-list">
+        {r.loading ? (
+          <p role="status">Loading reviews…</p>
+        ) : r.error ? (
+          <p role="alert">{r.error}</p>
+        ) : (
+          <>
+            {!r.data?.items.length && <p>No reviews found.</p>}
+            {r.data?.items.map((v) => (
+              <article className="panel" key={v.id}>
+                <strong className="aj-stars">
+                  <span aria-label={`${v.rating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Star
+                        key={n}
+                        size={17}
+                        aria-hidden="true"
+                        fill={n <= v.rating ? "currentColor" : "none"}
+                      />
+                    ))}
+                  </span>{" "}
+                  {v.rating} / 5 stars · {v.status}
+                </strong>
+                <p>
+                  Seller #{v.seller_id} · Claim #{v.claim_id}
+                </p>
+                <p className="review-body">{v.body}</p>
+                <small>
+                  {dhakaDate(v.created_at)} · {dhakaTime(v.created_at)} (Dhaka)
+                </small>
+                <button
+                  className="button outline"
+                  onClick={() => {
+                    setSelected(v);
+                    setReason("");
+                    setError("");
+                    setSuccess("");
+                  }}
+                >
+                  Inspect review
+                </button>
+              </article>
+            ))}
+            <button
+              className="button outline small"
+              disabled={page === 1}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </button>
+            <button
+              className="button outline small"
+              disabled={page * 20 >= (r.data?.total || 0)}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </>
+        )}
+      </div>
       {selected && (
-        <Modal
-          title="Review details"
-          onClose={() => {
-            if (!busy) setSelected(null);
-          }}
-        >
+        <section className="panel aj-review-detail" aria-label="Review details">
+          <div className="button-row">
+            <h2>Review details</h2>
+            <button
+              className="button outline small"
+              disabled={busy}
+              onClick={() => setSelected(null)}
+            >
+              Close details
+            </button>
+          </div>
           <p>
             {selected.rating} / 5 stars · {selected.status}
           </p>
@@ -286,8 +304,8 @@ export function AdminReviews() {
             entity="reviews"
             id={selected.id}
           />
-        </Modal>
+        </section>
       )}
-    </>
+    </div>
   );
 }

@@ -1,304 +1,647 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
-import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Clock,
-  Heart,
-  Leaf,
   Search,
   SlidersHorizontal,
-  UtensilsCrossed,
+  X,
+  MapPin,
+  PackageOpen,
+  Sprout,
+  Store,
+  Leaf,
   Wheat,
   Flame,
   Package,
-  X,
+  Heart,
 } from "lucide-react";
-import { FoodCard, Modal, Empty } from "./ui";
-import { useDemo, money } from "@/lib/demo";
-import { useResource, toFood, PostPage } from "@/lib/market";
+import { FoodCard, Modal } from "./ui";
+import {
+  useResource,
+  toFood,
+  type PostPage,
+  utcInput,
+  pickupWindowLabel,
+} from "@/lib/market";
+import { discoveryFields, discoveryParams } from "@/lib/discovery-query";
+import { useDiscoveryQuery, writeDiscovery } from "./discovery-location";
+import { SavedFood } from "./public-marketplace";
 export const categories = [
-  { id: "all", label: "All food", icon: UtensilsCrossed },
+  { id: "all", label: "All", icon: Package },
   { id: "bakery", label: "Bakery", icon: Wheat },
-  { id: "produce", label: "Fruit & vegetables", icon: Leaf },
   { id: "cooked", label: "Cooked meals", icon: Flame },
-  { id: "packaged", label: "Packaged", icon: Package },
-  { id: "free", label: "Free to take", icon: Heart },
+  { id: "fruit_vegetable", label: "Fruit & vegetables", icon: Leaf },
+  { id: "packaged", label: "Packaged", icon: Store },
+  { id: "other", label: "Other", icon: Heart },
 ];
-export default function Browse() {
-  const { state } = useDemo();
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [area, setArea] = useState("All neighborhoods");
-  const [sort, setSort] = useState("recommended");
-  const [maxPrice, setMaxPrice] = useState(400);
-  const [filters, setFilters] = useState(false);
-  const [page, setPage] = useState(1);
-  const params = new URLSearchParams({
-    limit: "20",
-    page: String(page),
-    sort: sort === "recommended" ? "" : sort,
-    max_price: String(maxPrice),
-  });
-  if (query) params.set("search", query);
-  if (category === "free") params.set("post_type", "free");
-  else if (category !== "all" && category !== "saved")
-    params.set(
-      "category",
-      category === "produce" ? "fruit_vegetable" : category,
-    );
-  if (area !== "All neighborhoods") params.set("area", area);
-  const resource = useResource<PostPage>("/posts?" + params);
-  const foods = (resource.data?.items || []).map(toFood);
-  const soon = useResource<PostPage>("/posts?limit=3&sort=pickup");
-  const filtered = foods
-    .filter(
-      (f) =>
-        (category === "all" ||
-          (category === "saved" && state.saved.includes(f.id)) ||
-          (category === "free" && f.price === 0) ||
-          f.category === category) &&
-        (area === "All neighborhoods" || f.area === area) &&
-        f.price <= maxPrice &&
-        `${f.name} ${f.shop} ${f.area}`
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    )
-    .sort((a, b) =>
-      sort === "price"
-        ? a.price - b.price
-        : sort === "pickup"
-          ? a.end - b.end
-          : 0,
-    );
+const filterKeys = [
+  "city",
+  "area",
+  "category",
+  "post_type",
+  "max_price",
+  "pickup_from",
+  "pickup_to",
+  "storage_type",
+  "consume_within",
+];
+function useMobile() {
+  return useSyncExternalStore(
+    (callback) => {
+      const m = matchMedia("(max-width: 760px)");
+      m.addEventListener("change", callback);
+      return () => m.removeEventListener("change", callback);
+    },
+    () => matchMedia("(max-width: 760px)").matches,
+    () => false,
+  );
+}
+function SearchBox({
+  query,
+  onSearch,
+}: {
+  query: string;
+  onSearch: (s: string) => void;
+}) {
+  const [draft, setDraft] = useState(query);
   return (
-    <>
-      <h1 className="browse-heading">Discover food</h1>
-      <section className="search-row" onChange={() => setPage(1)}>
-        <div className="search-box">
-          <Search size={20} />
-          <input
-            aria-label="Search food or shops"
-            placeholder="What are you in the mood for?"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button
-              className="icon-btn"
-              aria-label="Clear search"
-              onClick={() => setQuery("")}
-            >
-              <X size={17} />
-            </button>
-          )}
-          <span className="search-shortcut">Food, shops & more</span>
-        </div>
+    <form
+      className="search-box pk-search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSearch(draft.trim());
+      }}
+    >
+      <Search size={21} />
+      <input
+        aria-label="Search food or shops"
+        maxLength={160}
+        placeholder="Search for food or shop"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      {draft && (
         <button
-          className={
-            "filter-button " +
-            (maxPrice < 400 || area !== "All neighborhoods" ? "selected" : "")
-          }
-          onClick={() => setFilters(true)}
+          type="button"
+          className="icon-btn"
+          aria-label="Clear search"
+          onClick={() => {
+            setDraft("");
+            onSearch("");
+          }}
         >
-          <SlidersHorizontal size={18} />
-          Filters
+          <X size={18} />
         </button>
-      </section>
-      <div className="category-row">
+      )}
+      <button className="button" type="submit">
+        Search
+      </button>
+    </form>
+  );
+}
+function localValue(iso: string) {
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime())
+    ? new Date(date.getTime() + 6 * 3600000).toISOString().slice(0, 16)
+    : "";
+}
+export default function Browse({ saved = false }: { saved?: boolean }) {
+  return saved ? <SavedFood /> : <Discovery />;
+}
+function Discovery() {
+  const [customRange, setCustomRange] = useState(false);
+  const raw = useDiscoveryQuery(),
+    url = new URLSearchParams(raw),
+    params = discoveryParams(raw),
+    query = params.get("search") || "",
+    page = Number(params.get("page")) || 1;
+  const mobile = useMobile();
+  const [opened, setOpened] = useState(false);
+  const [editing, setEditing] = useState<Record<string, string>>({});
+  const [draftActive, setDraftActive] = useState(false);
+  const expanded = opened || url.get("filters") === "1";
+  const locations = useResource<{ items: { city: string; area: string }[] }>(
+    "/posts/locations",
+  );
+  const resource = useResource<PostPage>("/posts?" + params.toString());
+  const choices = locations.data?.items || [],
+    cities = [...new Set(choices.map((v) => v.city))];
+  const draft = draftActive ? editing : Object.fromEntries(params.entries());
+  const areas = [
+    ...new Set(
+      choices
+        .filter((v) => !draft.city || v.city === draft.city)
+        .map((v) => v.area)
+        .filter(Boolean),
+    ),
+  ];
+  function update(values: Record<string, string | undefined>, reset = true) {
+    const next = new URLSearchParams(raw);
+    for (const [k, v] of Object.entries(values)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    if (reset) next.delete("page");
+    writeDiscovery(next);
+  }
+  function clearAll(includeQuery = false) {
+    const next = new URLSearchParams(raw);
+    for (const key of filterKeys) next.delete(key);
+    next.delete("sort");
+    next.delete("page");
+    if (includeQuery) next.delete("search");
+    setDraftActive(false);
+    writeDiscovery(next);
+  }
+  function open() {
+    setEditing(Object.fromEntries(params.entries()));
+    setDraftActive(true);
+    setOpened(true);
+    update({ filters: "1" }, false);
+  }
+  function close() {
+    setOpened(false);
+    update({ filters: undefined }, false);
+  }
+  function change(key: string, value: string) {
+    setEditing({
+      ...draft,
+      [key]: value,
+      ...(key === "city" ? { area: "" } : {}),
+    });
+    setDraftActive(true);
+  }
+  const from = localValue(draft.pickup_from || ""),
+    to = localValue(draft.pickup_to || "");
+  const rangeError =
+    !!(draft.pickup_from || draft.pickup_to) &&
+    (!draft.pickup_from ||
+      !draft.pickup_to ||
+      !Number.isFinite(Date.parse(draft.pickup_from)) ||
+      !Number.isFinite(Date.parse(draft.pickup_to)) ||
+      Date.parse(draft.pickup_to) <= Date.parse(draft.pickup_from));
+  function apply() {
+    if (rangeError) return;
+    const values: Record<string, string | undefined> = {};
+    for (const key of filterKeys) values[key] = draft[key] || undefined;
+    values.sort = draft.sort || undefined;
+    values.filters = mobile ? undefined : "1";
+    update(values);
+    setDraftActive(false);
+    setOpened(!mobile);
+  }
+  const panel = (
+    <form
+      className="pk-filter-panel"
+      id="marketplace-filters"
+      onSubmit={(e) => {
+        e.preventDefault();
+        apply();
+      }}
+    >
+      <div className="pk-panel-title">
+        <h2>
+          <SlidersHorizontal size={19} />
+          Advanced Filters
+        </h2>
+        <button
+          className="text-button"
+          type="button"
+          onClick={() => {
+            clearAll();
+            setEditing({});
+            setDraftActive(true);
+          }}
+        >
+          Reset filters
+        </button>
+      </div>
+      {locations.loading && <p role="status">Loading locations…</p>}
+      {locations.error && (
+        <p role="alert">
+          {locations.error}
+          <button
+            type="button"
+            className="text-button"
+            onClick={locations.reload}
+          >
+            Retry locations
+          </button>
+        </p>
+      )}
+      <label>
+        City
+        <select
+          value={draft.city || ""}
+          disabled={locations.loading || !!locations.error}
+          onChange={(e) => change("city", e.target.value)}
+        >
+          <option value="">All cities</option>
+          {cities.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Neighborhood
+        <select
+          value={draft.area || ""}
+          onChange={(e) => change("area", e.target.value)}
+        >
+          <option value="">All neighborhoods</option>
+          {areas.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Category
+        <select
+          value={draft.category || ""}
+          onChange={(e) => change("category", e.target.value)}
+        >
+          <option value="">All categories</option>
+          {categories
+            .filter((c) => c.id !== "all")
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        Offer type
+        <select
+          value={draft.post_type || ""}
+          onChange={(e) => change("post_type", e.target.value)}
+        >
+          <option value="">All</option>
+          <option value="free">Free</option>
+          <option value="sell">Sell</option>
+        </select>
+      </label>
+      <label>
+        Maximum price
+        <input
+          type="number"
+          min="0"
+          max="99999999.99"
+          step="0.01"
+          placeholder="Any price"
+          value={draft.max_price || ""}
+          onChange={(e) => change("max_price", e.target.value)}
+        />
+      </label>
+      <fieldset>
+        <legend>Pickup time</legend>
+        <div className="pk-segments">
+          {["Any", "Today", "Next 2 hours", "Custom"].map((label) => (
+            <button
+              type="button"
+              key={label}
+              className="button outline small"
+              onClick={() => {
+                if (label === "Custom") {
+                  setCustomRange(true);
+                  return;
+                }
+                setCustomRange(false);
+                let start = "",
+                  end = "";
+                if (label === "Today") {
+                  const now = new Date(),
+                    day = new Date(now.getTime() + 6 * 3600000)
+                      .toISOString()
+                      .slice(0, 10);
+                  start = utcInput(day + "T00:00")!;
+                  end = new Date(Date.parse(start) + 86400000).toISOString();
+                } else if (label !== "Any") {
+                  start = new Date().toISOString();
+                  end = new Date(Date.now() + 7200000).toISOString();
+                }
+                setEditing({ ...draft, pickup_from: start, pickup_to: end });
+                setDraftActive(true);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {(customRange || draft.pickup_from || draft.pickup_to) && (
+        <>
+          <label>
+            Pickup from (Dhaka)
+            <input
+              type="datetime-local"
+              value={from}
+              onChange={(e) =>
+                change("pickup_from", utcInput(e.target.value) || "")
+              }
+            />
+          </label>
+          <label>
+            Pickup to (Dhaka)
+            <input
+              type="datetime-local"
+              value={to}
+              onChange={(e) =>
+                change("pickup_to", utcInput(e.target.value) || "")
+              }
+            />
+          </label>
+        </>
+      )}
+      {rangeError && (
+        <p role="alert" className="form-error">
+          Choose both pickup times with the end after the start.
+        </p>
+      )}
+      <label>
+        Storage type
+        <select
+          value={draft.storage_type || ""}
+          onChange={(e) => change("storage_type", e.target.value)}
+        >
+          <option value="">All storage types</option>
+          <option value="room_temp">Room temperature</option>
+          <option value="refrigerated">Chilled</option>
+          <option value="frozen">Frozen</option>
+          <option value="hot_held">Hot held</option>
+        </select>
+      </label>
+      <label>
+        Consume within
+        <select
+          value={draft.consume_within || ""}
+          onChange={(e) => change("consume_within", e.target.value)}
+        >
+          <option value="">Any declared interval</option>
+          {[2, 4, 6, 12, 24, 48, 72].map((n) => (
+            <option key={n} value={n}>
+              Up to {n} hours
+            </option>
+          ))}
+        </select>
+      </label>
+      <small>
+        Food information is Seller-declared, not an independent safety
+        certification.
+      </small>
+      <label>
+        Sort by
+        <select
+          value={draft.sort || ""}
+          onChange={(e) => change("sort", e.target.value)}
+        >
+          <option value="">Newest first</option>
+          <option value="pickup">Pickup ending soon</option>
+          <option value="price">Lowest price</option>
+        </select>
+      </label>
+      <button className="button pk-apply" disabled={rangeError}>
+        Apply filters
+      </button>
+    </form>
+  );
+  const applied = discoveryFields.filter(
+    (k) => k !== "page" && k !== "sort" && params.get(k) && k !== "pickup_to",
+  );
+  return (
+    <div className={"pk-discovery " + (expanded ? "pk-expanded" : "")}>
+      <div className="pk-heading">
+        <div>
+          <h1 className="browse-heading">Discover food</h1>
+          <p>Find surplus food from local businesses near you.</p>
+        </div>
+        <Sprout aria-hidden="true" />
+      </div>
+      <SearchBox
+        key={query}
+        query={query}
+        onSearch={(search) => update({ search: search || undefined })}
+      />
+      <div className="pk-categories">
         {categories.map((c) => (
           <button
             key={c.id}
-            className={"category " + (category === c.id ? "selected" : "")}
-            onClick={() => {
-              setCategory(c.id);
-              setPage(1);
-            }}
+            aria-pressed={(params.get("category") || "all") === c.id}
+            className={
+              "category " +
+              ((params.get("category") || "all") === c.id ? "selected" : "")
+            }
+            onClick={() =>
+              update({ category: c.id === "all" ? undefined : c.id })
+            }
           >
             <c.icon size={17} />
             {c.label}
           </button>
         ))}
-        <button
-          className={
-            "category saved-filter " + (category === "saved" ? "selected" : "")
-          }
-          onClick={() => {
-            setCategory(category === "saved" ? "all" : "saved");
-            setPage(1);
-          }}
-        >
-          <Heart size={17} />
-          Saved{state.saved.length > 0 && <span>{state.saved.length}</span>}
+        <button className="filter-button" onClick={expanded ? close : open}>
+          <SlidersHorizontal size={18} />
+          Filters
         </button>
+        <label className="sort">
+          Sort by
+          <select
+            aria-label="Sort food"
+            value={params.get("sort") || "recommended"}
+            onChange={(e) =>
+              update({
+                sort:
+                  e.target.value === "recommended" ? undefined : e.target.value,
+              })
+            }
+          >
+            <option value="recommended">Newest first</option>
+            <option value="pickup">Pickup ending soon</option>
+            <option value="price">Lowest price</option>
+          </select>
+        </label>
       </div>
-      {!query && category === "all" && (soon.data?.items.length || 0) > 0 && (
-        <section className="last-chance">
-          <div className="last-chance-label">
-            <div className="urgency">
-              <Clock size={14} /> PICKUP TIMES
-            </div>
-            <h2>
-              Pickup
-              <br />
-              soon
-            </h2>
-
-            <svg viewBox="0 0 90 40" aria-hidden="true">
-              <path d="M5 30Q45 5 76 16M65 5l13 12-17 6" />
-            </svg>
-          </div>
-          <div className="chance-items">
-            {(soon.data?.items || []).map(toFood).map((f) => (
-              <Link className="chance-card" href={"/food/" + f.id} key={f.id}>
-                <img src={f.image} alt={f.name} />
-                <div>
-                  <span className="chance-time">
-                    <Clock size={12} /> Pickup until {Math.floor(f.end)}:
-                    {f.end % 1 ? "30" : "00"}
-                  </span>
-                  <h3>{f.name}</h3>
-                  <p>{f.shop}</p>
-                  <strong>{money(f.price)}</strong>
-                </div>
-                <ArrowUpRight className="chance-arrow" size={19} />
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-      <section className="food-section">
-        <div className="section-heading">
-          <div>
-            <h2>
-              {category === "saved"
-                ? "Saved food"
-                : query
-                  ? "Here’s what we found"
-                  : "Available food"}
-              <span className="result-count">{filtered.length} finds</span>
-            </h2>
-          </div>
-          <label className="sort">
-            Sort by{" "}
-            <select
-              aria-label="Sort food"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
+      {applied.length > 0 && (
+        <div className="pk-active-filters" aria-label="Active filters">
+          <strong>Active filters:</strong>
+          {applied.map((key) => (
+            <button
+              key={key}
+              className="button outline small"
+              aria-label={"Remove " + key.replaceAll("_", " ") + " filter"}
+              onClick={() =>
+                update(
+                  key === "pickup_from"
+                    ? { pickup_from: undefined, pickup_to: undefined }
+                    : key === "city"
+                      ? { city: undefined, area: undefined }
+                      : { [key]: undefined },
+                )
+              }
             >
-              <option value="recommended">Recommended</option>
-              <option value="pickup">Pickup time</option>
-              <option value="price">Lowest price</option>
-            </select>
-            <ChevronDown size={13} />
-          </label>
-        </div>
-        {resource.loading ? (
-          <p role="status">Loading food…</p>
-        ) : resource.error ? (
-          <div className="notice" role="alert">
-            {resource.error}
-            <button className="button outline" onClick={resource.reload}>
-              Try again
+              {key === "pickup_from"
+                ? pickupWindowLabel(
+                    params.get("pickup_from"),
+                    params.get("pickup_to"),
+                  )
+                : params.get(key)?.replaceAll("_", " ")}
+              <X size={13} />
             </button>
-          </div>
-        ) : filtered.length ? (
-          <div className="food-grid">
-            {filtered.map((f) => (
-              <FoodCard key={f.id} food={f} />
-            ))}
-          </div>
+          ))}
+          <button className="text-button" onClick={() => clearAll()}>
+            Clear all filters
+          </button>
+        </div>
+      )}
+      <div className="pk-discovery-body">
+        {expanded && !mobile ? (
+          <aside>{panel}</aside>
         ) : (
-          <Empty
-            title="No finds here just yet"
-            description="Try another neighborhood or clear your filters. Good food comes and goes."
+          <aside className="pk-nearby">
+            <h2>
+              <MapPin />
+              Pickup nearby
+            </h2>
+            <p>Choose a public pickup location.</p>
+            <label>
+              City
+              <select
+                aria-label="Pickup city"
+                value={params.get("city") || ""}
+                disabled={locations.loading || !!locations.error}
+                onChange={(e) =>
+                  update({ city: e.target.value || undefined, area: undefined })
+                }
+              >
+                <option value="">All cities</option>
+                {cities.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            {[
+              ...new Set(
+                choices
+                  .filter(
+                    (v) => !params.get("city") || v.city === params.get("city"),
+                  )
+                  .map((v) => v.area)
+                  .filter(Boolean),
+              ),
+            ]
+              .slice(0, 6)
+              .map((a) => (
+                <button
+                  key={a}
+                  className={params.get("area") === a ? "selected" : ""}
+                  onClick={() => update({ area: a })}
+                >
+                  <MapPin size={14} />
+                  {a}
+                </button>
+              ))}
+            {locations.error && (
+              <p role="alert">
+                {locations.error}
+                <button onClick={locations.reload}>Retry locations</button>
+              </p>
+            )}
+            <button className="text-button" onClick={open}>
+              View all locations →
+            </button>
+          </aside>
+        )}
+        <section className="food-section pk-results">
+          <div className="section-heading">
+            <h2>
+              {query
+                ? `Search results for “${query}”`
+                : resource.loading || resource.error
+                  ? "Available food"
+                  : `${resource.data?.total ?? 0} food listings${params.get("city") ? " in " + params.get("city") : ""}`}
+              {query && !resource.loading && !resource.error && (
+                <span className="result-count">
+                  {resource.data?.total ?? 0} food listings
+                  {params.get("city") ? " in " + params.get("city") : ""}
+                </span>
+              )}
+            </h2>
+          </div>
+          {resource.loading ? (
+            <p role="status">Loading food…</p>
+          ) : resource.error ? (
+            <section className="pk-empty" role="alert">
+              <h2>Food listings could not be loaded</h2>
+              <p>{resource.error}</p>
+              <button className="button" onClick={resource.reload}>
+                Try again
+              </button>
+            </section>
+          ) : resource.data?.items.length ? (
+            <div className="food-grid">
+              {resource.data.items.map((p) => (
+                <FoodCard key={p.id} post={p} food={toFood(p)} />
+              ))}
+            </div>
+          ) : (
+            <section className="pk-empty">
+              <PackageOpen size={74} aria-hidden="true" />
+              <h2>
+                {query || applied.length
+                  ? "No matching food found in this area"
+                  : params.get("city")
+                    ? "No food currently available in this city"
+                    : "No food currently available"}
+              </h2>
+              <p>
+                {query
+                  ? `No food matches “${query}”${params.get("city") ? " in " + params.get("city") : ""} with the current filters.`
+                  : "Try another location or check back for new listings."}
+              </p>
+              <div className="button-row">
+                <button className="button" onClick={() => clearAll(true)}>
+                  Browse all food
+                </button>
+                <button className="button outline" onClick={open}>
+                  Change location
+                </button>
+                <button className="button outline" onClick={() => clearAll()}>
+                  Clear filters
+                </button>
+              </div>
+            </section>
+          )}
+          <nav
+            className="button-row pk-pagination"
+            aria-label="Food pagination"
           >
             <button
-              className="button"
-              onClick={() => {
-                setQuery("");
-                setCategory("all");
-                setArea("All neighborhoods");
-                setMaxPrice(400);
-              }}
+              className="button outline small"
+              disabled={page <= 1 || resource.loading || !!resource.error}
+              onClick={() => update({ page: String(page - 1) }, false)}
             >
-              Clear filters
+              Previous
             </button>
-          </Empty>
-        )}
-      </section>
-
-      <div className="button-row">
-        <button
-          className="button outline small"
-          disabled={page === 1}
-          onClick={() => setPage(page - 1)}
-        >
-          Previous
-        </button>
-        <span>Page {page}</span>
-        <button
-          className="button outline small"
-          disabled={page * 20 >= (resource.data?.total || 0)}
-          onClick={() => setPage(page + 1)}
-        >
-          Next
-        </button>
-      </div>
-      {filters && (
-        <Modal title="Filters" onClose={() => setFilters(false)}>
-          <label className="field">
-            Neighborhood
-            <select value={area} onChange={(e) => setArea(e.target.value)}>
-              {[
-                "All neighborhoods",
-                "Dhanmondi",
-                "Mohammadpur",
-                "Lalmatia",
-              ].map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            Maximum price: ৳{maxPrice}
-            <input
-              type="range"
-              min="0"
-              max="400"
-              step="10"
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(Number(e.target.value))}
-            />
-          </label>
-          <label className="field">
-            Sort by
-            <select value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="recommended">Recommended</option>
-              <option value="pickup">Pickup time</option>
-              <option value="price">Lowest price</option>
-            </select>
-          </label>
-          <div className="modal-actions">
+            <span>Page {page}</span>
             <button
-              className="text-button"
-              onClick={() => {
-                setMaxPrice(400);
-                setArea("All neighborhoods");
-                setSort("recommended");
-              }}
+              className="button outline small"
+              disabled={
+                page * 20 >= (resource.data?.total || 0) ||
+                resource.loading ||
+                !!resource.error
+              }
+              onClick={() => update({ page: String(page + 1) }, false)}
             >
-              Reset filters
+              Next
             </button>
-            <button className="button" onClick={() => setFilters(false)}>
-              Show {filtered.length} finds <Check size={16} />
-            </button>
-          </div>
+          </nav>
+        </section>
+      </div>
+      {expanded && mobile && (
+        <Modal title="Advanced Filters" onClose={close}>
+          {panel}
         </Modal>
       )}
-    </>
+    </div>
   );
 }

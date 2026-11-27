@@ -28,6 +28,9 @@ func (a Authentication) ProvisionAdmin(ctx context.Context, name, email, passwor
 		}
 		return false, nil
 	}
+	if err := authn.ValidatePassword(password); err != nil {
+		return false, err
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 	if err != nil {
 		return false, err

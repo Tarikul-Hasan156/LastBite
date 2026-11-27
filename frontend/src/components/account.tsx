@@ -2,7 +2,10 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { safeReturnPath } from "@/lib/navigation";
 import {
+  useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
@@ -10,6 +13,8 @@ import {
 } from "react";
 import {
   ArrowRight,
+  Eye,
+  EyeOff,
   LogOut,
   Monitor,
   Moon,
@@ -21,28 +26,11 @@ import {
 import { useDemo } from "@/lib/demo";
 import { useAuth, authRequest } from "@/lib/auth";
 import { foods } from "@/lib/data";
+import { RecoveryConfirmation } from "./account-reference";
 import { Empty, PageTitle } from "./ui";
 import { AccountNotices } from "./moderation";
 function safeNext(next: string | null, role: "consumer" | "seller" | "admin") {
-  const home =
-    role === "admin" ? "/admin" : role === "seller" ? "/seller" : "/";
-  if (
-    !next ||
-    !next.startsWith("/") ||
-    next.startsWith("//") ||
-    next.includes("\\") ||
-    next.includes("\r") ||
-    next.includes("\n")
-  )
-    return home;
-  const url = new URL(next, location.origin);
-  if (url.origin !== location.origin) return home;
-  const section = url.pathname.split("/")[1];
-  if (role === "admin" && section !== "admin") return home;
-  if (role === "seller" && section !== "seller") return home;
-  if (role === "consumer" && (section === "admin" || section === "seller"))
-    return home;
-  return url.pathname + url.search;
+  return safeReturnPath(next, role, location.origin);
 }
 const noSubscription = () => () => {};
 const message = (error: unknown) =>
@@ -52,9 +40,13 @@ const message = (error: unknown) =>
 export function Auth({
   registration = false,
   admin = false,
+  onComplete,
+  onGuest,
 }: {
   registration?: boolean;
   admin?: boolean;
+  onComplete?: () => void;
+  onGuest?: () => void;
 }) {
   const router = useRouter();
   const auth = useAuth();
@@ -77,17 +69,28 @@ export function Auth({
   });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const [identifier, setIdentifier] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const patch = (key: string, value: string) =>
     setForm((s) => ({ ...s, [key]: value }));
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (registration) {
+      const size = new TextEncoder().encode(form.password).length;
+      if (size < 12 || size > 72) {
+        setError("Use a password containing 12 to 72 bytes.");
+        return;
+      }
+    }
     if (registration && role === "seller" && step < 3) {
       setStep(step + 1);
       return;
     }
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     try {
       if (registration) {
@@ -109,20 +112,23 @@ export function Auth({
             password: form.password,
           });
         setForm((s) => ({ ...s, password: "" }));
+        onComplete?.();
         router.push("/check-email");
       } else {
         const user = await auth.login(identifier, form.password, admin);
         const next = new URLSearchParams(location.search).get("next");
+        onComplete?.();
         router.push(safeNext(next, user.role));
       }
     } catch (e) {
       setError(message(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   return (
-    <div className="auth-layout">
+    <div className={"auth-layout " + (!admin ? "ah-auth-layout" : "")}>
       <div className="auth-art">
         <img src="/food/croissant.jpg" alt="Fresh croissants" />
       </div>
@@ -134,7 +140,7 @@ export function Auth({
               ? "Create an account"
               : "Sign in"}
         </h1>
-        {!registration && <p>Verify your email before signing in.</p>}
+
         {registration && (
           <div className="role-options">
             <button
@@ -218,26 +224,39 @@ export function Auth({
                   />
                 </label>
               )}
-              <label className="field">
-                Password
-                <input
-                  type="password"
-                  aria-label="Password"
-                  autoComplete={
-                    registration ? "new-password" : "current-password"
-                  }
-                  required
-                  minLength={registration ? 12 : 1}
-                  value={form.password}
-                  onChange={(e) => patch("password", e.target.value)}
-                  aria-describedby={registration ? "password-help" : undefined}
-                />
-                {registration && (
-                  <small id="password-help">
-                    Use at least 12 characters, up to 72 bytes.
-                  </small>
-                )}
-              </label>
+              <div className="ah-password-row">
+                <label className="field">
+                  Password
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    aria-label="Password"
+                    autoComplete={
+                      registration ? "new-password" : "current-password"
+                    }
+                    required
+                    minLength={1}
+                    value={form.password}
+                    onChange={(e) => patch("password", e.target.value)}
+                    aria-describedby={
+                      registration ? "password-help" : undefined
+                    }
+                  />
+                  {registration && (
+                    <small id="password-help">
+                      Use a unique passphrase, between 12 and 72 bytes.
+                    </small>
+                  )}
+                </label>
+                <button
+                  type="button"
+                  className="icon-btn ah-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                </button>
+              </div>
             </>
           ) : step === 2 ? (
             <>
@@ -324,9 +343,27 @@ export function Auth({
             </Link>
           </p>
         )}
-        <p className="auth-switch">
-          <Link href="/check-email">Resend verification email</Link>
-        </p>
+        {!admin && !registration && (
+          <p className="auth-switch">
+            <Link href="/forgot-password">Forgot password?</Link>
+          </p>
+        )}
+        {(registration || error) && (
+          <p className="auth-switch">
+            <Link href="/check-email">Resend verification email</Link>
+          </p>
+        )}
+        {!admin && (
+          <div className="ah-guest-links">
+            <Link className="button outline" href="/" onClick={onGuest}>
+              Continue as guest
+            </Link>
+            <p>
+              Want to sell surplus food?{" "}
+              <Link href="/register?role=seller">Create Seller account</Link>
+            </p>
+          </div>
+        )}
         <p className="fine-print">
           By continuing, you agree to our{" "}
           <Link href="/terms">terms and privacy policy</Link>.
@@ -392,6 +429,18 @@ export function VerifyEmail() {
   );
 }
 export function CheckEmail() {
+  const purpose = useSyncExternalStore(
+    noSubscription,
+    () => new URLSearchParams(location.search).get("purpose"),
+    () => null,
+  );
+  return purpose === "password-reset" ? (
+    <RecoveryConfirmation />
+  ) : (
+    <VerificationCheckEmail />
+  );
+}
+function VerificationCheckEmail() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -400,7 +449,11 @@ export function CheckEmail() {
     <section className="panel collect-panel">
       <h1>Check your email</h1>
       <p>
-        Open the verification link and confirm your email before signing in.
+        If these details are eligible, check your inbox for a verification link.
+      </p>
+      <p>
+        Already registered? <Link href="/login">Sign in</Link> or{" "}
+        <Link href="/forgot-password">reset your password</Link>.
       </p>
       <form
         onSubmit={async (e) => {
@@ -455,6 +508,15 @@ export function SessionGate({
   children: ReactNode;
 }) {
   const { user, loading } = useAuth();
+  const router = useRouter();
+  const signIn =
+    (role === "admin" ? "/admin/login" : "/login?role=" + role) +
+    (role === "admin" ? "?" : "&") +
+    "next=" +
+    encodeURIComponent(path);
+  useEffect(() => {
+    if (!loading && !user) router.replace(signIn);
+  }, [loading, user, router, signIn]);
   if (loading)
     return (
       <div className="empty" role="status">
@@ -493,6 +555,7 @@ export function SessionGate({
   return children;
 }
 export function Profile() {
+  const router = useRouter();
   const { state, update, notify } = useDemo();
   const auth = useAuth();
   const [error, setError] = useState("");
@@ -523,6 +586,8 @@ export function Profile() {
               onClick={async () => {
                 try {
                   await auth.logout();
+                  router.replace("/login");
+                  router.refresh();
                   notify("Signed out.");
                 } catch (e) {
                   setError(message(e));

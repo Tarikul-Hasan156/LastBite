@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"golang.org/x/crypto/bcrypt"
+	"lastbite/internal/authn"
 	"lastbite/internal/model"
 	"lastbite/internal/repository"
 )
@@ -17,8 +18,8 @@ var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("non-secret-timing
 type Auth struct{ Users repository.Users }
 
 func (a Auth) Register(ctx context.Context, in repository.PublicUserInput, password string) (uint64, error) {
-	if len(password) < 12 || len(password) > 72 {
-		return 0, errors.New("password must contain 12 to 72 bytes")
+	if err := authn.ValidatePassword(password); err != nil {
+		return 0, err
 	}
 	if in.Role != model.Consumer && in.Role != model.Seller {
 		return 0, repository.ErrInvalidAccount

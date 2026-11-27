@@ -14,7 +14,8 @@ import {
   type Claim,
   type DemoUser,
 } from "./data";
-export const money = (n: number) => (n ? `৳${n}` : "Free");
+export const money = (n: number | string | null) =>
+  n !== null && Number(n) !== 0 ? `৳${n}` : "Free";
 export const pickup = (f: Food) =>
   f.pickupStart && f.pickupEnd
     ? f.pickupStart + " – " + f.pickupEnd

@@ -4,5 +4,6 @@ import nextTs from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", ".next-auth-test/**", "test-results/**", "playwright-report/**"]),
+  // NEXT_DIST_DIR builds contain generated framework code, not project sources.
+  globalIgnores([".next/**", ".next-*/**", "test-results/**", "playwright-report/**"]),
 ]);

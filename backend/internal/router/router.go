@@ -65,6 +65,12 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 		marketConfig = marketOptions[0]
 	}
 	marketService := service.Market{Repo: repository.Market{DB: db}, Config: marketConfig, EmailKey: cfg.EmailKey}
+	if rl, ok := limiter.(ratelimit.Redis); ok {
+		var database, server string
+		if db.QueryRow("SELECT DATABASE(),@@server_uuid").Scan(&database, &server) == nil {
+			marketService.PublicCache = &service.PublicBrowseCache{Client: rl.Client, Scope: service.PublicCacheScope(database, server)}
+		}
+	}
 	market := handler.Market{Service: marketService, Auth: auth, Storage: storage.NewDisk(marketConfig), Limiter: limiter}
 	claimConfig, err := config.LoadClaims()
 	if err != nil {
@@ -74,7 +80,16 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 	moderation := handler.Moderation{Service: service.Moderation{Market: marketService}, Limiter: limiter}
 	api := r.Group("/api/v1")
 	api.GET("/sellers/:id/reviews", moderation.PublicReviews)
+	api.GET("/sellers/:id/shop", market.PublicShop)
 	api.Use(middleware.CSRF(cfg.Origin))
+	api.GET("/posts/locations", func(c *gin.Context) {
+		v, e := marketService.Locations(c.Request.Context())
+		if e != nil {
+			c.JSON(503, gin.H{"error": gin.H{"code": "LOCATIONS_UNAVAILABLE", "message": "Locations are temporarily unavailable.", "details": gin.H{}}})
+			return
+		}
+		c.JSON(200, gin.H{"items": v})
+	})
 	api.GET("/posts", market.List(true))
 	api.GET("/posts/:id", market.Get(true))
 	api.GET("/media/posts/:name", market.Media)
@@ -87,9 +102,14 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 	api.POST("/auth/email/resend-verification", h.Resend)
 	api.POST("/auth/refresh", h.Refresh)
 	api.POST("/auth/logout", h.Logout)
+	api.POST("/auth/password/reset-request", h.RequestReset)
+	api.POST("/auth/password/reset", h.ConfirmReset)
 	secured := api.Group("")
 	secured.Use(middleware.Authenticate(auth))
 	secured.GET("/me", h.Me)
+	secured.GET("/me/notifications", h.Updates)
+	secured.POST("/me/notifications/read-all", h.ReadAllUpdates)
+	secured.POST("/me/notifications/:id/read", h.ReadUpdate)
 	secured.POST("/reports", moderation.CreateReport)
 	secured.GET("/me/moderation-notices", moderation.Notices)
 	consumer := secured.Group("/consumer")
@@ -102,11 +122,20 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 	secured.POST("/posts/:id/claims", middleware.Role(model.Consumer), claims.Create)
 	seller := secured.Group("/seller")
 	seller.Use(middleware.Role(model.Seller))
+	seller.GET("/today", func(c *gin.Context) {
+		v, e := marketService.SellerToday(c.Request.Context(), middleware.Account(c).ID)
+		if e != nil {
+			middleware.Error(c, 503, "MARKET_UNAVAILABLE", "Today's summary is temporarily unavailable.")
+			return
+		}
+		c.JSON(200, v)
+	})
 	seller.GET("/claims", claims.List(true))
 	seller.GET("/claims/:id", claims.Get(true))
 	seller.POST("/claims/:id/verify", claims.Verify)
 	seller.POST("/claims/:id/collect", claims.Collect)
 	seller.GET("/profile", market.Profile)
+	seller.GET("/post-options", market.PostOptions)
 	seller.PUT("/profile", market.UpdateProfile)
 	seller.POST("/posts", market.Create)
 	seller.GET("/posts", market.List(false))
@@ -130,6 +159,10 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 	admin.GET("/reports/:id", moderation.Report)
 	admin.GET("/reports/:id/history", moderation.History("report"))
 	admin.GET("/users/:id/history", moderation.History("user"))
+	admin.GET("/posts", moderation.SearchPosts)
+	admin.GET("/audit-history", moderation.AuditSearch)
+	admin.GET("/history", moderation.HistoryCenter)
+	admin.GET("/history-entry", moderation.HistoryEntry)
 	admin.GET("/posts/:id", moderation.InspectPost)
 	admin.GET("/posts/:id/moderation-history", moderation.History("post"))
 	admin.GET("/users/:id", moderation.User)
@@ -145,7 +178,7 @@ func WithAuthentication(db *sql.DB, cfg config.AuthConfig, limiter ratelimit.Lim
 	admin.GET("/sellers/:seller/documents/:document", func(c *gin.Context) {
 		sid, e1 := strconv.ParseUint(c.Param("seller"), 10, 64)
 		did, e2 := strconv.ParseUint(c.Param("document"), 10, 64)
-		if e1 != nil || e2 != nil {
+		if e1 != nil || e2 != nil || sid == 0 || did == 0 {
 			middleware.Error(c, 404, "NOT_FOUND", "Document not found.")
 			return
 		}

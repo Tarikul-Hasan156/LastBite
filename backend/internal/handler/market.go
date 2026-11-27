@@ -154,6 +154,12 @@ func (h Market) Decide(target string) gin.HandlerFunc {
 		c.JSON(200, gin.H{"message": "Verification decision saved. Notification queued."})
 	}
 }
+
+// PostOptions exposes only non-sensitive processing limits to authenticated Sellers.
+func (h Market) PostOptions(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(200, gin.H{"max_image_bytes": h.Service.Config.MaxImageBytes, "max_images": h.Service.Config.MaxImages, "image_types": []string{"image/jpeg", "image/png", "image/webp"}})
+}
 func (h Market) Create(c *gin.Context) {
 	if !h.limit(c, "create", 20) {
 		return
@@ -213,6 +219,45 @@ func (h Market) List(public bool) gin.HandlerFunc {
 			return
 		}
 		filter := model.PostFilter{Public: public, Page: p, Limit: l, Search: c.Query("search"), Category: c.Query("category"), Type: c.Query("post_type"), City: c.Query("city"), Area: c.Query("area"), Sort: c.Query("sort"), MaxPrice: c.Query("max_price")}
+		for _, v := range []struct {
+			key string
+			dst **time.Time
+		}{{"pickup_from", &filter.PickupFrom}, {"pickup_to", &filter.PickupTo}} {
+			if raw := c.Query(v.key); raw != "" {
+				t, e := time.Parse(time.RFC3339Nano, raw)
+				if e != nil {
+					middleware.Error(c, 400, "INVALID_INPUT", "Pickup filters require timestamps with an explicit timezone.")
+					return
+				}
+				t = t.UTC()
+				*v.dst = &t
+			}
+		}
+		filter.Storage = c.Query("storage_type")
+		if raw := c.Query("consume_within"); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || n < 1 || n > 65535 {
+				middleware.Error(c, 400, "INVALID_INPUT", "Invalid consume-within filter.")
+				return
+			}
+			filter.ConsumeWithin = n
+		}
+		if raw := c.Query("ending_within_minutes"); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || n < 1 || n > 120 {
+				middleware.Error(c, 400, "INVALID_INPUT", "Invalid ending window.")
+				return
+			}
+			filter.EndingWithinMinutes = n
+		}
+		if raw := c.Query("seller_id"); public && raw != "" {
+			id, e := strconv.ParseUint(raw, 10, 64)
+			if e != nil || id == 0 {
+				middleware.Error(c, 400, "INVALID_INPUT", "Invalid seller filter.")
+				return
+			}
+			filter.SellerID = id
+		}
 		if !public {
 			filter.SellerID = middleware.Account(c).ID
 			filter.Status = c.Query("status")

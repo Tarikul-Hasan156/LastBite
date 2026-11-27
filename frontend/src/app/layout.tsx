@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { RouteTransition } from "@/components/route-transition";
 import "./globals.css";
 export const metadata: Metadata = {
   title: "LastBite — Good food. Another chance.",
@@ -23,7 +24,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>{children}<RouteTransition/></body>
     </html>
   );
 }

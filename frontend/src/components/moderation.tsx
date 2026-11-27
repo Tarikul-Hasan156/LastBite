@@ -1,6 +1,9 @@
 "use client";
+import { RecordReference } from "./record-reference";
 /* eslint-disable @next/next/no-img-element */
 import { useState } from "react";
+import Link from "next/link";
+import { ReadableValue } from "./admin-history";
 import {
   marketRequest,
   useResource,
@@ -17,48 +20,51 @@ type Account = {
   status: string;
   email_verified: boolean;
   seller_verification?: string;
+  created_at?: string;
 };
 export function AdminUsers() {
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [verification, setVerification] = useState("");
   const [selected, setSelected] = useState<Account | null>(null);
+  const [warning, setWarning] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const r = useResource<{ items: Account[]; total: number }>(
-    "/admin/users?role=" + role + "&status=" + status + "&page=" + page,
+    `/admin/users?role=${role}&status=${status}&page=${page}&search=${encodeURIComponent(search)}&verification=${verification}`,
   );
-  async function warn() {
-    if (!selected) return;
-    setBusy(true);
-    setError("");
-    try {
-      await marketRequest("/admin/users/" + selected.id + "/warn", { reason });
-      setSelected(null);
-      setSuccess("Warning recorded. The account status is unchanged.");
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Unable to record this warning.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const current = r.data?.items.find((u) => u.id === selected?.id) || selected;
   return (
     <>
       <PageTitle
-        title="User management"
-        description="Consumer and Seller accounts."
+        title="Users & Accounts"
+        description="Search, inspect, warn, suspend and reactivate platform accounts."
       />
-      {success && (
-        <p className="notice" role="status">
-          {success}
-        </p>
-      )}
-      <div className="form-two">
-        <label className="field">
+      <form
+        className="aj-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSearch(draft.trim());
+          setSelected(null);
+          setPage(1);
+        }}
+      >
+        <label>
+          Search accounts
+          <input
+            maxLength={120}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Name, email or account ID"
+          />
+        </label>
+        <label>
           Account role
           <select
             aria-label="Account role"
@@ -66,6 +72,7 @@ export function AdminUsers() {
             onChange={(e) => {
               setRole(e.target.value);
               setPage(1);
+              setSelected(null);
             }}
           >
             <option value="">All roles</option>
@@ -73,7 +80,7 @@ export function AdminUsers() {
             <option value="seller">Seller</option>
           </select>
         </label>
-        <label className="field">
+        <label>
           Account status
           <select
             aria-label="Account status"
@@ -81,6 +88,7 @@ export function AdminUsers() {
             onChange={(e) => {
               setStatus(e.target.value);
               setPage(1);
+              setSelected(null);
             }}
           >
             <option value="">All statuses</option>
@@ -88,79 +96,205 @@ export function AdminUsers() {
             <option value="suspended">Suspended</option>
           </select>
         </label>
-      </div>
-      {r.loading ? (
-        <p role="status">Loading accounts…</p>
-      ) : r.error ? (
-        <p role="alert" className="form-error">
-          {r.error}
+        <label>
+          Email verification
+          <select
+            value={verification}
+            onChange={(e) => {
+              setVerification(e.target.value);
+              setPage(1);
+              setSelected(null);
+            }}
+          >
+            <option value="">All verification</option>
+            <option value="verified">Verified</option>
+            <option value="unverified">Unverified</option>
+          </select>
+        </label>
+        <button className="button">Search</button>
+      </form>
+      {success && (
+        <p role="status" className="notice">
+          {success}
         </p>
-      ) : (
-        <section className="panel">
-          {r.data?.items.map((u) => (
-            <article className="manage-post" key={u.id}>
-              <div>
-                <h2>{u.name}</h2>
-                <p>
-                  {u.email} · {u.role} · {u.status}
-                </p>
-                <p>
-                  Email {u.email_verified ? "verified" : "unverified"}
-                  {u.seller_verification
-                    ? " · Seller " + u.seller_verification
-                    : ""}
-                </p>
-              </div>
-              <button
-                className="button outline small"
-                onClick={() => {
-                  setSelected(u);
-                  setReason("");
-                  setError("");
-                }}
-              >
-                Issue warning
-              </button>
-              <AccountStatusAction
-                account={u}
-                onSuccess={r.reload}
-                action={u.status === "suspended" ? "reactivate" : "suspend"}
-              />
-            </article>
-          ))}
-          {!r.data?.items.length && <p>No matching accounts.</p>}
-          <div className="button-row">
-            <button
-              className="button outline small"
-              disabled={page === 1}
-              onClick={() => setPage(page - 1)}
-            >
-              Previous
-            </button>
-            <span>Page {page}</span>
-            <button
-              className="button outline small"
-              disabled={page * 20 >= (r.data?.total || 0)}
-              onClick={() => setPage(page + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </section>
       )}
-      {selected && (
+      <div className="aj-split">
+        <section className="panel">
+          <h2>Users & Accounts List</h2>
+          {r.loading ? (
+            <p role="status">Loading accounts...</p>
+          ) : r.error ? (
+            <p role="alert">{r.error}</p>
+          ) : (
+            <>
+              <p>
+                {r.data?.total ?? 0} accounts · Page {page}
+              </p>
+              <div className="aj-user-table">
+                <div className="aj-user-row aj-user-head" aria-hidden="true">
+                  <span /> <span>User</span>
+                  <span>Role</span>
+                  <span>Status</span>
+                  <span>Email</span>
+                  <span>Actions</span>
+                </div>
+                {r.data?.items.map((u) => (
+                  <article
+                    className={
+                      "aj-user-row " + (current?.id === u.id ? "selected" : "")
+                    }
+                    key={u.id}
+                  >
+                    <span className="aj-avatar" aria-hidden="true">
+                      {u.name.slice(0, 1)}
+                    </span>
+                    <div>
+                      <strong>{u.name}</strong>
+                      <small>{u.email}</small>
+                    </div>
+                    <span className="badge">{u.role}</span>
+                    <span className={"badge " + u.status}>{u.status}</span>
+                    <span>{u.email_verified ? "Verified" : "Unverified"}</span>
+                    <button
+                      className="button outline small"
+                      onClick={() => {
+                        setSelected(u);
+                        setWarning(false);
+                        setError("");
+                      }}
+                    >
+                      View details
+                    </button>
+                  </article>
+                ))}
+              </div>
+              {!r.data?.items.length && <p>No matching accounts.</p>}
+              <div className="button-row">
+                <button
+                  className="button outline small"
+                  disabled={page === 1}
+                  onClick={() => {
+                    setPage(page - 1);
+                    setSelected(null);
+                  }}
+                >
+                  Previous
+                </button>
+                <button
+                  className="button outline small"
+                  disabled={page * 20 >= (r.data?.total || 0)}
+                  onClick={() => {
+                    setPage(page + 1);
+                    setSelected(null);
+                  }}
+                >
+                  Next
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+        <aside className="panel aj-detail">
+          <h2>User Details</h2>
+          {current ? (
+            <>
+              <div className="aj-identity">
+                <span className="aj-avatar">{current.name.slice(0, 1)}</span>
+                <div>
+                  <h3>{current.name}</h3>
+                  <p>{current.email}</p>
+                  <span className="badge">{current.role}</span>{" "}
+                  <span className={"badge " + current.status}>
+                    {current.status}
+                  </span>
+                </div>
+              </div>
+              <dl>
+                <dt>Account ID</dt>
+                <dd>{current.id}</dd>
+                {current.created_at && (
+                  <>
+                    <dt>Joined</dt>
+                    <dd>
+                      {dhakaDate(current.created_at)} ·{" "}
+                      {dhakaTime(current.created_at)} (Dhaka)
+                    </dd>
+                  </>
+                )}
+                <dt>Email ownership</dt>
+                <dd>{current.email_verified ? "Verified" : "Unverified"}</dd>
+                {current.seller_verification && (
+                  <>
+                    <dt>Seller KYC</dt>
+                    <dd>{current.seller_verification}</dd>
+                  </>
+                )}
+              </dl>
+              <div className="button-row">
+                <button
+                  className="button outline"
+                  onClick={() => {
+                    setWarning(true);
+                    setReason("");
+                    setError("");
+                  }}
+                >
+                  Issue warning
+                </button>
+                <AccountStatusAction
+                  account={current}
+                  action={
+                    current.status === "suspended" ? "reactivate" : "suspend"
+                  }
+                  onSuccess={r.reload}
+                />
+              </div>
+              <ModerationHistory
+                key={current.id + current.status + historyVersion}
+                entity="users"
+                id={current.id}
+              />
+            </>
+          ) : (
+            <p>
+              Select an account to inspect its authorized details and history.
+            </p>
+          )}
+        </aside>
+      </div>
+      {warning && current && (
         <Modal
-          title={"Warn " + selected.name}
+          title={"Warn " + current.name}
           onClose={() => {
-            if (!busy) setSelected(null);
+            if (!busy) setWarning(false);
           }}
         >
           <p>A warning does not suspend this account.</p>
-          <ModerationHistory entity="users" id={selected.id} />
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              void warn();
+              if (busy || !reason.trim()) return;
+              setBusy(true);
+              setError("");
+              try {
+                await marketRequest("/admin/users/" + current.id + "/warn", {
+                  reason,
+                });
+                setWarning(false);
+                setSuccess(
+                  "Warning recorded. The account status is unchanged.",
+                );
+                setHistoryVersion((version) => version + 1);
+                r.reload();
+              } catch (e) {
+                setError(
+                  e instanceof Error
+                    ? e.message
+                    : "Unable to record this warning.",
+                );
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             <label className="field">
@@ -173,14 +307,20 @@ export function AdminUsers() {
                 disabled={busy}
               />
             </label>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="button" disabled={busy || !reason.trim()}>
-              {busy ? "Recording…" : "Record warning"}
-            </button>
+            {error && <p role="alert">{error}</p>}
+            <div className="button-row">
+              <button className="button" disabled={busy || !reason.trim()}>
+                {busy ? "Recording..." : "Record warning"}
+              </button>
+              <button
+                type="button"
+                className="button outline"
+                disabled={busy}
+                onClick={() => setWarning(false)}
+              >
+                Cancel
+              </button>
+            </div>
           </form>
         </Modal>
       )}
@@ -189,6 +329,7 @@ export function AdminUsers() {
 }
 
 type ReportRecord = {
+  reference?:string;
   id: string;
   reporter_id: string;
   target_type: string;
@@ -201,6 +342,8 @@ type ReportRecord = {
   created_at: string;
 };
 export function AdminReports() {
+  const [draft, setDraft] = useState("");
+  const [search, setSearch] = useState("");
   const [status, setStatus] = useState("open");
   const [target, setTarget] = useState("");
   const [page, setPage] = useState(1);
@@ -211,15 +354,37 @@ export function AdminReports() {
       "&target_type=" +
       target +
       "&page=" +
-      page,
+      page +
+      "&search=" +
+      encodeURIComponent(search),
   );
   return (
-    <>
+    <div className="aj-reports">
       <PageTitle
-        title="Report queue"
+        title="Reports & Investigation"
         description="Review reports privately. A report is not a finding of wrongdoing."
       />
       <div className="form-two">
+        <form
+          className="aj-report-search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearch(draft.trim());
+            setPage(1);
+            setSelected(null);
+          }}
+        >
+          <label>
+            Search reports
+            <input
+              maxLength={120}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Report ID, reason or description"
+            />
+          </label>
+          <button className="button outline small">Search reports</button>
+        </form>
         <label className="field">
           Report status
           <select
@@ -227,6 +392,7 @@ export function AdminReports() {
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
+              setSelected(null);
               setPage(1);
             }}
           >
@@ -250,6 +416,7 @@ export function AdminReports() {
             value={target}
             onChange={(e) => {
               setTarget(e.target.value);
+              setSelected(null);
               setPage(1);
             }}
           >
@@ -266,11 +433,16 @@ export function AdminReports() {
           {r.error}
         </p>
       ) : (
-        <section className="panel">
+        <section className="panel aj-report-queue">
           {r.data?.items.map((v) => (
             <article className="manage-post" key={v.id}>
               <div>
                 <h2>{v.reason}</h2>
+          <RecordReference value={v.reference} label="Report reference"/>
+                <small>
+                  Report #{v.id} · {dhakaDate(v.created_at)} ·{" "}
+                  {dhakaTime(v.created_at)} (Dhaka)
+                </small>
                 <p>
                   {v.target_type === "post" ? "Food post" : "User account"} ·{" "}
                   {v.status.replaceAll("_", " ")}
@@ -305,17 +477,23 @@ export function AdminReports() {
         </section>
       )}
       {selected && (
-        <Modal
-          title="Report details"
-          onClose={() => {
-            setSelected(null);
-            r.reload();
-          }}
-        >
-          <ReportInspection id={selected} />
-        </Modal>
+        <section className="panel aj-investigation" aria-label="Report details">
+          <div className="button-row">
+            <h2>Report details</h2>
+            <button
+              className="button outline small"
+              onClick={() => {
+                setSelected(null);
+                r.reload();
+              }}
+            >
+              Close investigation
+            </button>
+          </div>
+          <ReportInspection key={selected} id={selected} />
+        </section>
       )}
-    </>
+    </div>
   );
 }
 function ReportInspection({ id }: { id: string }) {
@@ -325,21 +503,30 @@ function ReportInspection({ id }: { id: string }) {
     return <p role="alert">{r.error || "Report unavailable."}</p>;
   const v = r.data.report;
   return (
-    <>
-      <p>Reporter ID: {v.reporter_id} · Admin-only information</p>
-      <h2>{v.reason}</h2>
-      <p className="review-body">
-        {v.description || "No additional description."}
-      </p>
-      <p>Status: {v.status.replaceAll("_", " ")}</p>
-      {v.resolution_notes && (
-        <p className="review-body">{v.resolution_notes}</p>
-      )}
-      {v.post_id && <ReportedPost id={v.post_id} reportID={v.id} />}
-      {v.user_id && <ReportedUser id={v.user_id} />}
-      <ReportResolution report={v} onSuccess={r.reload} />
-      <ModerationHistory key={v.status} entity="reports" id={id} />
-    </>
+    <div className="aj-case">
+      <div className="aj-case-details">
+        <p>Reporter ID: {v.reporter_id} · Admin-only information</p>
+        <p>
+          Report #{v.id} · {dhakaDate(v.created_at)} · {dhakaTime(v.created_at)}{" "}
+          (Dhaka)
+        </p>
+        <h2>{v.reason}</h2>
+        <p className="review-body">
+          {v.description || "No additional description."}
+        </p>
+        <p>Status: {v.status.replaceAll("_", " ")}</p>
+        {v.resolution_notes && (
+          <p className="review-body">{v.resolution_notes}</p>
+        )}
+        {v.post_id && <ReportedPost id={v.post_id} reportID={v.id} />}
+        {v.user_id && <ReportedUser id={v.user_id} />}
+      </div>
+      <aside className="aj-case-actions">
+        <h3>Take Action</h3>
+        <ReportResolution report={v} onSuccess={r.reload} />
+        <ModerationHistory key={v.status} entity="reports" id={id} />
+      </aside>
+    </div>
   );
 }
 function ReportedPost({ id, reportID }: { id: string; reportID?: string }) {
@@ -354,6 +541,9 @@ function ReportedPost({ id, reportID }: { id: string; reportID?: string }) {
       <p>
         {p.shop_name} · {p.status}
       </p>
+      <Link className="button outline small" href="/admin/users">
+        Manage Seller account #{p.seller_id}
+      </Link>
       <p className="review-body">{p.description}</p>
       <div className="uploaded-images">
         {p.images.map((i) => (
@@ -367,42 +557,51 @@ function ReportedPost({ id, reportID }: { id: string; reportID?: string }) {
           />
         ))}
       </div>
-      <dl>
-        <dt>Category</dt>
-        <dd>{p.category.replaceAll("_", " ")}</dd>
-        <dt>Price</dt>
-        <dd>{p.post_type === "free" ? "Free" : "BDT " + p.unit_price}</dd>
-        <dt>Inventory</dt>
-        <dd>
-          {p.remaining_quantity} / {p.total_quantity} portions
-        </dd>
-        <dt>Pickup</dt>
-        <dd>
-          {dhakaDate(p.pickup_start)} {dhakaTime(p.pickup_start)}–
-          {dhakaTime(p.pickup_end)} (Dhaka)
-        </dd>
-        <dt>Location</dt>
-        <dd>
-          {p.pickup_address}, {p.area}, {p.city}
-        </dd>
-        <dt>Storage</dt>
-        <dd>{p.storage_type.replaceAll("_", " ")}</dd>
-        <dt>Consume within</dt>
-        <dd>{p.consume_within_hours} hours</dd>
-        <dt>Prepared at</dt>
-        <dd>
-          {p.cooked_at
-            ? dhakaDate(p.cooked_at) + " " + dhakaTime(p.cooked_at)
-            : "Not applicable"}
-        </dd>
-      </dl>
-      <p>Ingredients: {p.ingredients || "Not specified"}</p>
-      <p>Allergens: {p.allergens?.join(", ") || "None declared"}</p>
+      <details className="aj-food-detail">
+        <summary>Food information & audit history</summary>
+        <dl>
+          <dt>Category</dt>
+          <dd>{p.category.replaceAll("_", " ")}</dd>
+          <dt>Price</dt>
+          <dd>{p.post_type === "free" ? "Free" : "BDT " + p.unit_price}</dd>
+          <dt>Inventory</dt>
+          <dd>
+            {p.remaining_quantity} / {p.total_quantity} portions
+          </dd>
+          <dt>Pickup</dt>
+          <dd>
+            {dhakaDate(p.pickup_start)} {dhakaTime(p.pickup_start)}–
+            {dhakaTime(p.pickup_end)} (Dhaka)
+          </dd>
+          <dt>Location</dt>
+          <dd>
+            {p.pickup_address}, {p.area}, {p.city}
+          </dd>
+          <dt>Storage</dt>
+          <dd>{p.storage_type.replaceAll("_", " ")}</dd>
+          <dt>Consume within</dt>
+          <dd>{p.consume_within_hours} hours</dd>
+          <dt>Prepared at</dt>
+          <dd>
+            {p.cooked_at
+              ? dhakaDate(p.cooked_at) + " " + dhakaTime(p.cooked_at)
+              : "Not applicable"}
+          </dd>
+        </dl>
+        <p>Ingredients: {p.ingredients || "Not specified"}</p>
+        <p>Allergens: {p.allergens?.join(", ") || "None declared"}</p>
+      </details>
       {p.status !== "hidden" && (
         <HidePostAction id={id} reportID={reportID} onSuccess={r.reload} />
       )}
-      <PostEditHistory id={id} />
-      <ModerationHistory entity="posts" id={id} />
+      <details>
+        <summary>Post edit history</summary>
+        <PostEditHistory id={id} />
+      </details>
+      <details>
+        <summary>Post moderation history</summary>
+        <ModerationHistory entity="posts" id={id} />
+      </details>
     </section>
   );
 }
@@ -447,9 +646,12 @@ export function ModerationHistory({
                 {a.action.replaceAll("_", " ")} · Admin {a.admin_id} ·{" "}
                 {new Date(a.created_at).toLocaleString("en-GB", {
                   timeZone: "Asia/Dhaka",
+                  hour12: true,
                 })}
               </p>
-              <p className="review-body">{JSON.stringify(a.after)}</p>
+              <p className="review-body">
+                <ReadableValue value={a.after} />
+              </p>
             </article>
           ))}
           {!r.data?.items.length && <p>No moderation actions recorded.</p>}
@@ -528,7 +730,7 @@ function AccountStatusAction({
           <p>
             {action === "suspend"
               ? "Existing sessions will be revoked and active reservations will be cancelled without a no-show penalty. Published Seller posts will be hidden."
-              : "Email and separate Seller verification requirements will remain unchanged."}
+              : "Email and separate Seller verification requirements remain unchanged. Old sessions stay revoked, hidden food is not republished, and cancelled reservations are not reopened."}
           </p>
           <form
             onSubmit={(e) => {
@@ -592,9 +794,9 @@ function PostEditHistory({ id }: { id: string }) {
                 {a.field} · Version {a.version} · Tier {a.tier}
               </p>
               <p className="review-body">
-                Before: {JSON.stringify(a.old_value)}
+                Before: <ReadableValue value={a.old_value} />
                 <br />
-                After: {JSON.stringify(a.new_value)}
+                After: <ReadableValue value={a.new_value} />
               </p>
             </article>
           ))}
@@ -625,15 +827,20 @@ function ReportedUser({ id }: { id: string }) {
   );
 }
 
-export function AccountNotices() {
+export function AccountNotices({
+  hideEmpty = false,
+  heading = "Account updates",
+}: { hideEmpty?: boolean; heading?: string } = {}) {
   const [page, setPage] = useState(1);
   const r = useResource<{
     items: { id: string; action: string; reason: string; created_at: string }[];
     total: number;
   }>("/me/moderation-notices?page=" + page);
+  if (hideEmpty && !r.error && (r.loading || !r.data?.items.length))
+    return null;
   return (
     <section className="panel">
-      <h2>Account updates</h2>
+      <h2>{heading}</h2>
       {r.loading ? (
         <p role="status">Loading account updates…</p>
       ) : r.error ? (
@@ -653,6 +860,7 @@ export function AccountNotices() {
               <p>
                 {new Date(n.created_at).toLocaleString("en-GB", {
                   timeZone: "Asia/Dhaka",
+                  hour12: true,
                 })}
               </p>
             </article>

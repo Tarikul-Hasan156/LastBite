@@ -117,6 +117,14 @@ func (m Market) build(old model.Post, profile model.SellerProfile, in model.Post
 	p.PickupEnd = utc(in.PickupEnd)
 	p.CookedAt = utc(in.CookedAt)
 	p.ConsumeHours = in.ConsumeHours
+	if in.ConsumeBy != nil && (in.ClearConsumeBy || in.ConsumeBy.UTC().Year() < 1000 || in.ConsumeBy.UTC().Year() > 9999) {
+		return p, invalid("Provide a valid explicit consume-within deadline.")
+	}
+	if in.ConsumeBy != nil {
+		p.ConsumeBy = utc(in.ConsumeBy)
+	} else if in.ClearConsumeBy {
+		p.ConsumeBy = nil
+	}
 	if create {
 		p.Status = "draft"
 		p.MaxPerUser = 1
@@ -230,6 +238,9 @@ func oneOf(s string, values ...string) bool {
 }
 func postChanges(old, p model.Post) []model.AuditChange {
 	result := []model.AuditChange{}
+	if !reflect.DeepEqual(old.ConsumeBy, p.ConsumeBy) {
+		result = append(result, change("consume_by", old.ConsumeBy, p.ConsumeBy, 3))
+	}
 	items := []struct {
 		name string
 		a, b any
@@ -358,6 +369,7 @@ func (m Market) SavePost(ctx context.Context, seller, id uint64, in model.PostIn
 		if e != nil {
 			return e
 		}
+		p.SellerVerified = true
 		if (p.Status == "live" || p.Status == "sold_out") && len(images[id]) == 0 {
 			return invalid("Upload at least one food image before publishing.")
 		}
@@ -435,11 +447,32 @@ func (m Market) GetPost(ctx context.Context, id, viewer uint64, public bool) (mo
 }
 func (m Market) warnings(p *model.Post) {
 	p.Warnings = []string{}
+	if p.ConsumeBy != nil {
+		now := m.now()
+		if !now.Before(*p.ConsumeBy) {
+			p.Warnings = append(p.Warnings, "The Seller-declared consume-within deadline has passed. This listing is not a food safety assessment.")
+		} else if !now.Before(p.ConsumeBy.Add(-time.Hour)) {
+			p.Warnings = append(p.Warnings, "The Seller-declared consume-within deadline is within one hour. This does not verify food safety.")
+		}
+	}
 	if p.Category == "cooked" && p.Storage == "room_temp" && p.CookedAt != nil && m.now().Sub(*p.CookedAt) > 4*time.Hour {
 		p.Warnings = append(p.Warnings, "The seller declares cooked food at room temperature for more than 4 hours. Check the food before collecting.")
 	}
 }
 func (m Market) ListPosts(ctx context.Context, f model.PostFilter) (model.PostPage, error) {
+	if (f.Storage != "" && !oneOf(f.Storage, "room_temp", "refrigerated", "frozen", "hot_held")) || f.ConsumeWithin < 0 || f.ConsumeWithin > 65535 {
+		return model.PostPage{}, invalid("Invalid storage or consume-within filter.")
+	}
+
+	if (f.PickupFrom == nil) != (f.PickupTo == nil) || (f.PickupFrom != nil && !f.PickupTo.After(*f.PickupFrom)) {
+		return model.PostPage{}, invalid("Provide a valid pickup range with an end after its start.")
+	}
+	if f.PickupFrom != nil && (f.PickupFrom.UTC().Year() < 1000 || f.PickupFrom.UTC().Year() > 9999 || f.PickupTo.UTC().Year() < 1000 || f.PickupTo.UTC().Year() > 9999) {
+		return model.PostPage{}, invalid("Pickup filters exceed the supported calendar range.")
+	}
+	if f.EndingWithinMinutes < 0 || f.EndingWithinMinutes > 120 || len([]rune(f.City)) > 120 || len([]rune(f.Area)) > 120 || (f.Sort != "" && !oneOf(f.Sort, "pickup", "price")) {
+		return model.PostPage{}, invalid("Invalid discovery filters.")
+	}
 	if f.Page < 1 {
 		f.Page = 1
 	}
@@ -465,11 +498,14 @@ func (m Market) ListPosts(ctx context.Context, f model.PostFilter) (model.PostPa
 		}
 		f.MaxPrice = price
 	}
-	result, e := m.Repo.List(ctx, f)
+	result, e := m.browsePage(ctx, f)
 	if e != nil {
 		return result, marketInternal
 	}
 	for i := range result.Items {
+		if f.Public {
+			result.Items[i].SellerVerified = true
+		}
 		m.warnings(&result.Items[i])
 	}
 	return result, nil

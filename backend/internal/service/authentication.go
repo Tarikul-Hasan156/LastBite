@@ -14,11 +14,14 @@ import (
 )
 
 type Authentication struct {
+	Clock    func() time.Time
 	DBUsers  repository.Users
 	Sessions repository.RefreshTokens
 	Config   config.AuthConfig
 }
 type SessionUser struct {
+	Reference          string     `json:"reference"`
+	Email              string     `json:"email"`
 	ID                 uint64     `json:"id"`
 	Name               string     `json:"name"`
 	Role               model.Role `json:"role"`
@@ -28,7 +31,12 @@ type SessionUser struct {
 }
 
 func (a Authentication) Public(ctx context.Context, u model.User) (SessionUser, error) {
-	p := SessionUser{ID: u.ID, Name: u.Name, Role: u.Role, EmailVerified: u.EmailVerifiedAt != nil, Verified: u.EmailVerifiedAt != nil}
+	email := ""
+	if u.Email != nil {
+		email = *u.Email
+	}
+	p := SessionUser{Email: email, ID: u.ID, Name: u.Name, Role: u.Role, EmailVerified: u.EmailVerifiedAt != nil, Verified: u.EmailVerifiedAt != nil}
+	p.Reference = model.RecordReference("USR", u.ID)
 	if u.Role == model.Seller {
 		p.Verified = false
 		if a.DBUsers.DB.QueryRowContext(ctx, `SELECT verification_status FROM seller_profiles WHERE user_id=?`, u.ID).Scan(&p.SellerVerification) != nil {
@@ -39,8 +47,8 @@ func (a Authentication) Public(ctx context.Context, u model.User) (SessionUser, 
 	return p, nil
 }
 func (a Authentication) Register(ctx context.Context, in repository.PublicUserInput, password string) error {
-	if len(password) < 12 || len(password) > 72 {
-		return errors.New("password must contain 12 to 72 bytes")
+	if err := authn.ValidatePassword(password); err != nil {
+		return err
 	}
 	e, p, err := identity.Contacts(in.Email, in.Phone)
 	if err != nil || e == "" {

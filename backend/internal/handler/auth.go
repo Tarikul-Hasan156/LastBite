@@ -152,6 +152,13 @@ func (h Authentication) Register(role model.Role) gin.HandlerFunc {
 			middleware.Error(c, 400, "INVALID_INPUT", "Provide a name and a password of 12 to 72 bytes, with valid account details.")
 			return
 		}
+		if err := authn.ValidatePassword(data.Password); err != nil {
+			if saved != "" {
+				os.Remove(saved)
+			}
+			middleware.Error(c, 400, "INVALID_PASSWORD", err.Error())
+			return
+		}
 		email, err := identity.Email(data.Email)
 		_, phoneErr := identity.Phone(data.Phone)
 		if err != nil || email == "" || phoneErr != nil {

@@ -6,6 +6,7 @@ import (
 )
 
 type ClaimRecord struct {
+	Reference                          string          `json:"reference"`
 	ModerationCancelled                bool            `json:"moderation_cancelled"`
 	ID                                 uint64          `json:"id,string"`
 	PostID                             uint64          `json:"post_id,string"`
@@ -50,4 +51,12 @@ type ClaimPage struct {
 	Items       []ClaimRecord `json:"items"`
 	Total       int64         `json:"total"`
 	Page, Limit int
+}
+
+// ClaimSearch is accepted only on authenticated Seller-owned listings.
+type ClaimSearch struct {
+	Query    string
+	Status   string
+	From, To *time.Time
+	Sort     string
 }

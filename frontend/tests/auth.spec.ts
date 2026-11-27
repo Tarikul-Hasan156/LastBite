@@ -72,9 +72,23 @@ async function login(page: Page, identifier: string) {
   await page.getByLabel("Email or phone").fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("banner").getByRole("link", { name: "Auth", exact: true }),
-  ).toBeVisible();
+  await expect
+    .poll(async () => (await page.request.get("/api/v1/me")).status())
+    .toBe(200);
+  const session = (await (await page.request.get("/api/v1/me")).json()).user;
+  expect(session.email_verified).toBe(true);
+  if (session.role === "seller") {
+    const profileResponse = await page.request.get("/api/v1/seller/profile");
+    expect(profileResponse.ok()).toBe(true);
+    const ownProfile = (await profileResponse.json()).profile;
+    await expect(
+      page.getByRole("banner").locator('a[href="/seller/profile"]'),
+    ).toContainText(ownProfile.shop_name);
+  } else {
+    await expect(
+      page.getByRole("banner").getByRole("link", { name: "Auth", exact: true }),
+    ).toBeVisible();
+  }
 }
 test("consumer email verification, phone login, secure session, refresh and logout", async ({
   page,
@@ -124,7 +138,9 @@ test("consumer email verification, phone login, secure session, refresh and logo
     }),
   ).toBe(false);
   await page.goto("/profile");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Toggle color theme", exact: true })
+    .click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(
@@ -145,8 +161,9 @@ test("unverified and role-spoofed users cannot access dashboards", async ({
   const email = address("roles");
   await consumer(page, email);
   await page.goto("/seller");
+  await expect(page).toHaveURL(/\/login\?role=seller&next=%2Fseller/);
   await expect(
-    page.getByRole("heading", { name: "Sign in required" }),
+    page.getByRole("heading", { name: "Sign in", exact: true }),
   ).toBeVisible();
   await verify(page, request, email);
   await login(page, email);
@@ -208,6 +225,16 @@ test("seller registration keeps documents private and publishing pending", async
     data: { status: "live" },
   });
   expect(result.status()).toBe(403);
+  const draft = await page.request.post("/api/v1/seller/posts", {
+    headers: { Origin: new URL(page.url()).origin, "X-CSRF-Token": token },
+    data: { status: "draft", title: "Private SSR fixture title" },
+  });
+  expect(draft.status()).toBe(201);
+  const draftID = (await draft.json()).post.id;
+  const privateHTML = await (
+    await request.get(new URL(page.url()).origin + "/food/" + draftID)
+  ).text();
+  expect(privateHTML).not.toContain("Private SSR fixture title");
   expect(
     (await page.request.get("/api/v1/admin/sellers/1/documents/1")).status(),
   ).toBe(403);
@@ -275,17 +302,43 @@ test("Seller approval, real image upload, publish, browse and cancel", async ({
   await expect(page.locator(".toast")).toContainText("Shop profile saved.");
   const adminContext = await browser.newContext({ baseURL: origin });
   const admin = await adminContext.newPage();
-  const link = await mailLink(request, "phase3-admin@example.test");
-  const raw = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
   await admin.goto("/admin/login");
   const adminCsrf = (
     await (await admin.request.get("/api/v1/auth/csrf")).json()
   ).csrf_token;
-  const verification = await admin.request.post("/api/v1/auth/email/verify", {
+  const existing = await admin.request.post("/api/v1/admin/auth/login", {
     headers: { Origin: origin, "X-CSRF-Token": adminCsrf },
-    data: { token: raw },
+    data: {
+      identifier: "phase3-admin@example.test",
+      password: "isolated-phase3-admin-only",
+    },
   });
-  expect([200, 400]).toContain(verification.status());
+  if (existing.ok()) {
+    const session = (await existing.json()).user;
+    expect(session.role).toBe("admin");
+    expect(session.email_verified).toBe(true);
+    // A verified persistent fixture must not depend on a retained initial email.
+    const logoutCsrf = (
+      await (await admin.request.get("/api/v1/auth/csrf")).json()
+    ).csrf_token;
+    const logout = await admin.request.post("/api/v1/auth/logout", {
+      headers: { Origin: origin, "X-CSRF-Token": logoutCsrf },
+      data: {},
+    });
+    expect(logout.ok()).toBe(true);
+  } else {
+    expect(existing.status()).toBe(401);
+    const link = await mailLink(request, "phase3-admin@example.test");
+    const raw = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
+    const verificationCsrf = (
+      await (await admin.request.get("/api/v1/auth/csrf")).json()
+    ).csrf_token;
+    const verification = await admin.request.post("/api/v1/auth/email/verify", {
+      headers: { Origin: origin, "X-CSRF-Token": verificationCsrf },
+      data: { token: raw },
+    });
+    expect(verification.status()).toBe(200);
+  }
   await admin
     .getByLabel("Email or phone", { exact: true })
     .fill("phase3-admin@example.test");
@@ -322,37 +375,62 @@ test("Seller approval, real image upload, publish, browse and cancel", async ({
   }
   await application.getByRole("button", { name: "Review application" }).click();
   await expect(
-    admin.getByRole("link", { name: "Review trade license" }),
+    admin.getByRole("heading", {
+      name: "Private verification documents",
+      exact: true,
+    }),
   ).toBeVisible();
   await admin
     .getByRole("button", { name: "Approve Seller", exact: true })
+    .click();
+  await admin
+    .getByRole("button", { name: "Confirm approval", exact: true })
     .click();
   await expect(
     admin.getByText("Seller approved.", { exact: true }),
   ).toBeVisible();
   await page.goto("/seller/new");
+  await expect(page.getByLabel("Food photo", { exact: true })).toBeEnabled();
   await page
     .getByLabel("Food photo", { exact: true })
     .setInputFiles("public/food/bread.jpg");
   await expect(page.getByAltText("Food photo 1")).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: /^Continue to (Basics|Food Information|Pickup & Review)$/,
+    })
+    .click();
   const title = "Phase Three Bread " + Date.now();
   await page.getByLabel("Food name", { exact: true }).fill(title);
   await page.getByLabel("Unit price (BDT)", { exact: true }).fill("20.10");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: /^Continue to (Basics|Food Information|Pickup & Review)$/,
+    })
+    .click();
   await page.getByLabel("Consume within (hours)", { exact: true }).fill("12");
   await page.getByLabel("Ingredients", { exact: true }).fill("Flour");
   await page.getByLabel("Allergens, separated by commas").fill("Wheat");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: /^Continue to (Basics|Food Information|Pickup & Review)$/,
+    })
+    .click();
   const local = (hours: number) =>
     new Date(Date.now() + (hours + 6) * 3600000).toISOString().slice(0, 16);
   await page.getByLabel("Pickup starts (Dhaka)").fill(local(2));
   await page.getByLabel("Pickup ends (Dhaka)").fill(local(4));
   await page.getByRole("button", { name: "Publish post", exact: true }).click();
-  await expect(page).toHaveURL(/\/seller\/posts$/);
+  await expect(
+    page.getByRole("heading", { name: "Your post is live", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Back to My Posts", exact: true })
+    .click();
   await expect(page.getByText(title, { exact: true })).toBeVisible();
   await page.goto("/");
   await page.getByLabel("Search food or shops").fill(title);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.locator(".food-card")).toHaveCount(1);
   await page.locator(".food-name").filter({ hasText: title }).click();
   await expect(
@@ -368,13 +446,13 @@ test("Seller approval, real image upload, publish, browse and cancel", async ({
   await page.goto("/seller/posts");
   page.on("dialog", (d) => d.accept());
   await page
-    .locator(".seller-post")
+    .locator(".sg-post-card")
     .filter({ hasText: title })
-    .getByRole("button", { name: "Cancel", exact: true })
+    .getByRole("button", { name: "Cancel post", exact: true })
     .click();
   await expect(
-    page.locator(".seller-post").filter({ hasText: title }),
-  ).toContainText("cancelled");
+    page.locator(".sg-post-card").filter({ hasText: title }),
+  ).toContainText("Cancelled");
   const ownPosts = await (
     await page.request.get("/api/v1/seller/posts?limit=20")
   ).json();

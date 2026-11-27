@@ -51,7 +51,11 @@ switch($Action){
     try {
       $backendImage=& docker @compose images -q backend
       $frontendImage=& docker @compose images -q frontend
-      if($Build -or !$backendImage){Invoke-Stack -Arguments @('build','backend')}
+      # Shared build contexts still have separate Compose service image tags.
+      # Keep web, worker and migration binaries on the same source revision.
+      $workerImage=& docker @compose images -q worker
+      $migrationImage=& docker @compose images -q migrate
+      if($Build -or !$backendImage -or !$workerImage -or !$migrationImage){Invoke-Stack -Arguments @('build','backend','worker','migrate')}
       if($Build -or !$frontendImage){Invoke-Stack -Arguments @('build','frontend')}
       Invoke-Stack -Arguments @('run','--rm','--no-deps','migrate')
     } finally {Remove-Item Env:EXPECTED_MYSQL_UUID -ErrorAction SilentlyContinue}

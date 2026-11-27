@@ -234,6 +234,14 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
         .getByRole("button", { name: "Confirm reservation", exact: true })
         .click();
     }
+    if (!loseFirstResponse) {
+      await expect(
+        page.getByRole("dialog", { name: "Reservation confirmed" }),
+      ).toBeVisible();
+      await page
+        .getByRole("link", { name: "View pickup ticket", exact: true })
+        .click();
+    }
     await expect(page).toHaveURL(/\/ticket\/\d+$/);
     await expect(page.getByLabel("Pickup code", { exact: true })).toBeVisible();
     const id = page.url().split("/").at(-1)!;
@@ -243,6 +251,27 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
     return data.claim;
   }
   const claim = await reserve(2, true);
+  await seller.goto("/seller");
+  await expect(
+    seller.getByRole("heading", {
+      name: "Today’s pickup workload",
+      exact: true,
+    }),
+  ).toBeVisible();
+  const todayResponse = await seller.request.get("/api/v1/seller/today");
+  expect(todayResponse.ok()).toBe(true);
+  const todaySummary = await todayResponse.json();
+  await expect(
+    seller
+      .locator(".panel")
+      .filter({
+        has: seller.getByRole("heading", {
+          name: "Today’s pickup workload",
+          exact: true,
+        }),
+      })
+      .first(),
+  ).toContainText(`${todaySummary.reserved}`);
   const ownClaims = await (
     await page.request.get("/api/v1/consumer/claims")
   ).json();
@@ -254,7 +283,11 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await expect(page.locator(".ticket-food")).toContainText("BDT 40.20");
   await seller.goto("/seller/edit/" + post.id);
   for (let step = 0; step < 3; step++)
-    await seller.getByRole("button", { name: "Continue", exact: true }).click();
+    await seller
+      .getByRole("button", {
+        name: /^Continue to (Basics|Food Information|Pickup & Review)$/,
+      })
+      .click();
   const earlier = new Date(Date.parse(claim.pickup_start) + 6 * 3600000 - 60000)
     .toISOString()
     .slice(0, 16);
@@ -299,13 +332,22 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .locator(".manage-post")
     .filter({ hasText: title })
-    .getByRole("button", { name: "View reservation" })
+    .getByRole("link", { name: "View Details", exact: true })
+    .click();
+  await seller
+    .getByRole("link", {
+      name: "Verify Pickup (Scan QR / Enter Code)",
+      exact: true,
+    })
     .click();
   await seller
     .getByLabel("Six-digit pickup code", { exact: true })
     .fill(claim.pickup_code);
   await seller
     .getByRole("button", { name: "Verify pickup", exact: true })
+    .click();
+  await seller
+    .getByRole("button", { name: "Continue to handover", exact: true })
     .click();
   await expect(
     seller.getByRole("button", { name: "Confirm handover", exact: true }),
@@ -317,8 +359,18 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .getByRole("button", { name: "Confirm handover", exact: true })
     .click();
-  await expect(seller.getByRole("dialog")).toContainText("Collected");
-  await seller.getByRole("button", { name: "Close dialog" }).click();
+  await seller
+    .getByRole("button", { name: "Yes, confirm handover", exact: true })
+    .click();
+  await expect(
+    seller.getByRole("heading", {
+      name: "Food Handed Over Successfully!",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await seller
+    .getByRole("link", { name: "Back to Seller Orders", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Refresh status", exact: true })
     .click();
@@ -331,21 +383,26 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
     ).claim.pickup_code === undefined,
   ).toBe(true);
   // Phase 5 private collected-order reviews: accessible stars and safe text rendering.
+  await page.getByRole("link", { name: "Write a review", exact: true }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Rate your collected order",
+      name: "Write a Review",
       exact: true,
     }),
   ).toBeVisible();
-  await page.getByRole("radio", { name: "1 star", exact: true }).focus();
+  await page
+    .getByRole("radio", { name: "1 out of 5 stars", exact: true })
+    .focus();
   await page.keyboard.press("ArrowRight");
   await expect(
-    page.getByRole("radio", { name: "2 stars", exact: true }),
+    page.getByRole("radio", { name: "2 out of 5 stars", exact: true }),
   ).toBeChecked();
-  await page.getByRole("radio", { name: "5 stars", exact: true }).check();
+  await page
+    .getByRole("radio", { name: "5 out of 5 stars", exact: true })
+    .check();
   const reviewText = '<img src=x onerror="window.reviewInjected=true">';
   await page
-    .getByLabel("Written review (optional)", { exact: true })
+    .getByLabel("Share optional feedback", { exact: true })
     .fill(reviewText);
   await page
     .getByRole("button", { name: "Submit review", exact: true })
@@ -356,7 +413,7 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await expect(
     page.locator(".review-body").filter({ hasText: reviewText }),
   ).toBeVisible();
-  await expect(page.locator(".claim-review img")).toHaveCount(0);
+  await expect(page.locator(".review-body img")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Submit review", exact: true }),
   ).toHaveCount(0);
@@ -378,10 +435,17 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await admin
     .getByLabel("Account role", { exact: true })
     .selectOption("consumer");
+  await admin
+    .getByLabel("Search accounts", { exact: true })
+    .fill(consumerEmail);
+  await admin.getByRole("button", { name: "Search", exact: true }).click();
   const accountRow = admin
-    .locator(".manage-post")
+    .locator(".aj-user-row")
     .filter({ hasText: consumerEmail });
   await accountRow
+    .getByRole("button", { name: "View details", exact: true })
+    .click();
+  await admin
     .getByRole("button", { name: "Issue warning", exact: true })
     .click();
   await admin
@@ -407,7 +471,9 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await page
     .getByRole("button", { name: "Cancel reservation", exact: true })
     .click();
-  await expect(page.locator(".ticket-top .status")).toHaveText("Cancelled");
+  await expect(page.locator(".ticket-top .status")).toHaveText(
+    "Cancelled by Consumer",
+  );
   stored = (
     await (
       await page.request.get("/api/v1/consumer/claims/" + cancelled.id)
@@ -419,11 +485,9 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .locator(".manage-post")
     .filter({ hasText: title })
-    .getByRole("button", { name: "View reservation" })
+    .getByRole("link", { name: "Verify pickup", exact: true })
     .click();
-  await seller
-    .getByLabel("Verification method", { exact: true })
-    .selectOption("qr");
+  await seller.getByRole("button", { name: "Scan QR", exact: true }).click();
   // Headless feature/permission simulations; these are not physical-camera tests.
   await seller.evaluate(() => {
     Object.defineProperty(globalThis, "BarcodeDetector", {
@@ -444,18 +508,14 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .getByRole("button", { name: "Scan QR with camera", exact: true })
     .click();
-  await expect(seller.getByRole("dialog").getByRole("alert")).toHaveText(
+  await expect(seller.locator(".sf-main [role=alert]")).toHaveText(
     "Unable to access the camera. Enter the manual pickup code instead.",
   );
-  await seller
-    .getByLabel("Verification method", { exact: true })
-    .selectOption("otp");
+  await seller.getByRole("button", { name: "Enter OTP", exact: true }).click();
   await expect(
     seller.getByLabel("QR camera preview", { exact: true }),
   ).toHaveCount(0);
-  await seller
-    .getByLabel("Verification method", { exact: true })
-    .selectOption("qr");
+  await seller.getByRole("button", { name: "Scan QR", exact: true }).click();
   await seller.evaluate(() =>
     Object.defineProperty(globalThis, "BarcodeDetector", {
       configurable: true,
@@ -465,17 +525,20 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .getByRole("button", { name: "Scan QR with camera", exact: true })
     .click();
-  await expect(seller.getByRole("dialog").getByRole("alert")).toHaveText(
+  await expect(seller.locator(".sf-main [role=alert]")).toHaveText(
     "Camera QR scanning is unavailable. Enter the manual pickup code instead.",
   );
-  await seller
-    .getByRole("button", { name: "Stop camera", exact: true })
-    .click();
+  await expect(
+    seller.getByLabel("QR camera preview", { exact: true }),
+  ).toHaveCount(0);
   await seller
     .getByLabel("QR credential", { exact: true })
     .fill(qrClaim.qr_value);
   await seller
     .getByRole("button", { name: "Verify pickup", exact: true })
+    .click();
+  await seller
+    .getByRole("button", { name: "Continue to handover", exact: true })
     .click();
   await expect(
     seller.getByRole("button", { name: "Confirm handover", exact: true }),
@@ -483,7 +546,15 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await seller
     .getByRole("button", { name: "Confirm handover", exact: true })
     .click();
-  await expect(seller.getByRole("dialog")).toContainText("Collected");
+  await seller
+    .getByRole("button", { name: "Yes, confirm handover", exact: true })
+    .click();
+  await expect(
+    seller.getByRole("heading", {
+      name: "Food Handed Over Successfully!",
+      exact: true,
+    }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Refresh status", exact: true })
     .click();
@@ -516,7 +587,7 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   );
   await page.goto("/profile");
   await expect(
-    page.getByRole("heading", { name: "Account updates", exact: true }),
+    page.getByRole("heading", { name: "Account status", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText("Please follow pickup instructions.", { exact: true }),
@@ -529,15 +600,16 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await page
     .getByRole("button", { name: "Report Seller", exact: true })
     .click();
+  await page.getByRole("radio", { name: "Other", exact: true }).check();
   await page
-    .getByLabel("Report reason", { exact: true })
+    .getByLabel("Comments (optional)", { exact: true })
     .fill("Seller concern " + tag);
   await page
     .getByRole("button", { name: "Submit report", exact: true })
     .click();
   await expect(
     page.getByText(
-      "Your report has been submitted and will be reviewed by our team.",
+      "Your report has been received and will be reviewed by the LastBite team.",
       { exact: true },
     ),
   ).toBeVisible();
@@ -546,13 +618,16 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
     .getByRole("button", { name: "Report food post", exact: true })
     .click();
   const reportReason = "Browser concern " + tag;
-  await page.getByLabel("Report reason", { exact: true }).fill(reportReason);
+  await page.getByRole("radio", { name: "Other", exact: true }).check();
+  await page
+    .getByLabel("Comments (optional)", { exact: true })
+    .fill(reportReason);
   await page
     .getByRole("button", { name: "Submit report", exact: true })
     .click();
   await expect(
     page.getByText(
-      "Your report has been submitted and will be reviewed by our team.",
+      "Your report has been received and will be reviewed by the LastBite team.",
       { exact: true },
     ),
   ).toBeVisible();
@@ -566,7 +641,7 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
     await admin.request.get("/api/v1/admin/reports?status=open&limit=50")
   ).json();
   const fixtureReport = reports.items.find(
-    (v: { reason: string }) => v.reason === reportReason,
+    (v: { reason: string }) => v.reason === "Other: " + reportReason,
   );
   expect(Boolean(fixtureReport)).toBe(true);
   await admin.goto("/admin/reviews");
@@ -605,7 +680,9 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
     .getByRole("button", { name: "Review report", exact: true })
     .click();
   await expect(
-    admin.getByRole("dialog").getByText(reportReason, { exact: true }),
+    admin
+      .getByRole("region", { name: "Report details" })
+      .getByRole("heading", { name: "Other: " + reportReason, exact: true }),
   ).toBeVisible();
   await admin.getByRole("button", { name: "Hide post", exact: true }).click();
   await admin
@@ -652,10 +729,18 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await admin
     .getByLabel("Account role", { exact: true })
     .selectOption("consumer");
+  await admin
+    .getByLabel("Search accounts", { exact: true })
+    .fill(consumerEmail);
+  await admin.getByRole("button", { name: "Search", exact: true }).click();
   const managed = admin
-    .locator(".manage-post")
+    .locator(".aj-user-row")
     .filter({ hasText: consumerEmail });
   await managed
+    .getByRole("button", { name: "View details", exact: true })
+    .click();
+  await admin
+    .locator(".aj-detail")
     .getByRole("button", { name: "Suspend account", exact: true })
     .click();
   await admin
@@ -667,7 +752,8 @@ test("real Consumer reservation, manual and QR pickup, explicit handover, cancel
   await expect
     .poll(async () => (await page.request.get("/api/v1/me")).status())
     .toBe(401);
-  await managed
+  await admin
+    .locator(".aj-detail")
     .getByRole("button", { name: "Reactivate account", exact: true })
     .click();
   await admin

@@ -14,6 +14,8 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { type FoodPost, pickupWindowLabel } from "@/lib/market";
+import { Store, Package, UtensilsCrossed } from "lucide-react";
 import { type Food } from "@/lib/data";
 import { useDemo, money, pickup, remaining } from "@/lib/demo";
 export function Logo() {
@@ -75,10 +77,14 @@ export function PageTitle({
   );
 }
 export function Modal({
+  className = "",
+  trapFocus = false,
   title,
   onClose,
   children,
 }: {
+  className?: string;
+  trapFocus?: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
@@ -87,15 +93,42 @@ export function Modal({
   const titleID = useId();
   useEffect(() => {
     const d = ref.current;
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     d?.showModal();
-    return () => d?.close();
+    return () => {
+      d?.close();
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={"modal " + className}
       aria-labelledby={titleID}
-      onCancel={onClose}
+      onKeyDown={(event) => {
+        if (!trapFocus || event.key !== "Tab") return;
+        const controls = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]',
+          ),
+        ).filter((el) => el.getClientRects().length > 0);
+        const first = controls[0],
+          last = controls.at(-1);
+        if (
+          (!event.shiftKey && document.activeElement === last) ||
+          (event.shiftKey && document.activeElement === first)
+        ) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.currentTarget === e.target) onClose();
       }}
@@ -114,10 +147,112 @@ export function Modal({
     </dialog>
   );
 }
-export function FoodCard({ food }: { food: Food }) {
+export function FoodCard({
+  food,
+  post,
+  availability,
+}: {
+  food: Food;
+  post?: FoodPost;
+  availability?: string;
+}) {
   const { state, update } = useDemo();
   const saved = state.saved.includes(food.id);
   const count = food.real ? food.quantity : remaining(food, state.claims);
+  const toggleSave = () =>
+    update((s) => ({
+      ...s,
+      saved: saved
+        ? s.saved.filter((id) => id !== food.id)
+        : [...s.saved, food.id],
+    }));
+  if (post) {
+    const image = post.images[0]?.thumbnail_url || post.images[0]?.url;
+    return (
+      <article
+        className={
+          "food-card pk-card " +
+          (availability &&
+          ["Sold out", "Pickup ended", "No longer available"].includes(
+            availability,
+          )
+            ? "pk-ended"
+            : "")
+        }
+      >
+        <div className="food-photo">
+          <Link href={"/food/" + post.id} aria-label={post.title}>
+            {image ? (
+              <img
+                src={image}
+                alt={post.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <span className="pk-no-photo">
+                <UtensilsCrossed />
+                <small>No photo provided</small>
+              </span>
+            )}
+          </Link>
+          <span className="food-tag">
+            {post.post_type === "free" ? "Free to take" : "For sale"}
+          </span>
+          <button
+            className={"save-btn " + (saved ? "saved" : "")}
+            onClick={toggleSave}
+            aria-label={(saved ? "Unsave " : "Save ") + post.title}
+            aria-pressed={saved}
+          >
+            <Heart size={18} fill={saved ? "currentColor" : "none"} />
+          </button>
+        </div>
+        <div className="card-info">
+          <div className="shop-line">
+            <Store size={14} />
+            <Link href={"/shops/seller/" + post.seller_id}>
+              {post.shop_name}
+            </Link>
+            {post.seller_verified === true && <Badge />}
+          </div>
+          <Link className="food-name" href={"/food/" + post.id}>
+            {post.title}
+          </Link>
+          <p className="pk-card-description">{post.description}</p>
+          <div className="pk-card-meta">
+            <span>
+              <Package size={14} />
+              {post.remaining_quantity} portions
+            </span>
+            <strong>
+              {post.post_type === "free" ? "Free" : money(post.unit_price)}
+            </strong>
+          </div>
+          <p className="pickup-line">
+            <Clock size={14} />
+            {pickupWindowLabel(post.pickup_start, post.pickup_end)}
+          </p>
+          <div className="card-bottom">
+            <span>
+              <MapPin size={14} />
+              {[post.area, post.city].filter(Boolean).join(", ")}
+            </span>
+            <Link
+              href={"/food/" + post.id}
+              className="pk-card-open"
+              aria-label={"View " + post.title}
+            >
+              <ArrowUpRight size={16} />
+            </Link>
+          </div>
+          {availability && (
+            <span className="badge pk-availability">{availability}</span>
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
     <article className="food-card">
       <div className="food-photo">
@@ -148,14 +283,7 @@ export function FoodCard({ food }: { food: Food }) {
         </span>
         <button
           className={"save-btn " + (saved ? "saved" : "")}
-          onClick={() =>
-            update((s) => ({
-              ...s,
-              saved: saved
-                ? s.saved.filter((id) => id !== food.id)
-                : [...s.saved, food.id],
-            }))
-          }
+          onClick={toggleSave}
           aria-label={(saved ? "Unsave " : "Save ") + food.name}
         >
           <Heart size={18} fill={saved ? "currentColor" : "none"} />
@@ -216,9 +344,10 @@ export function HowItWorks({ terms = false }: { terms?: boolean }) {
           <h2>About LastBite</h2>
           <p>
             Accounts and Seller applications are stored securely on the server.
-            Reservations and pickup collection are planned for a later phase; no
-            online payment is collected. Seller verification documents are
-            private. Review your information before submitting.
+            Reserve food online and collect it from the shop during the pickup
+            window. Pay at pickup; no online payment is collected. Seller
+            verification documents are private. Review your information before
+            submitting.
           </p>
           <h2>Food & pickup</h2>
           <p>

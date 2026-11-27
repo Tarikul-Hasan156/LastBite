@@ -1,7 +1,16 @@
 "use client";
+import { RecordReference } from "./record-reference";
+/* eslint-disable @next/next/no-img-element */
+import { AdminOverview } from "./admin-workspace";
 import { AdminReviews } from "./public-reviews";
 import Link from "next/link";
-import { AdminUsers, AdminReports } from "./moderation";
+import {
+  AdminPostPicker,
+  ReadableValue,
+} from "./admin-history";
+import { HistoryCenter } from "./history-center";
+import { KYCPreview } from "./kyc-preview";
+import { ModerationHistory, AdminUsers, AdminReports } from "./moderation";
 import { useState } from "react";
 import { Application, marketRequest, useResource } from "@/lib/market";
 import { PageTitle, Modal, Empty } from "./ui";
@@ -9,16 +18,25 @@ export default function Admin({ section }: { section?: string }) {
   const [status, setStatus] = useState("pending");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Application | null>(null);
+  const [documentID, setDocumentID] = useState("");
+  const [confirmation, setConfirmation] = useState<"approve" | "reject" | null>(
+    null,
+  );
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [queueError, setQueueError] = useState("");
   const relevant = !section || section === "verification";
   const r = useResource<{ items: Application[]; total: number }>(
     relevant ? "/admin/sellers?status=" + status + "&page=" + page : null,
   );
   async function decide(action: "approve" | "reject") {
     if (!selected) return;
+    if (action === "reject" && !reason.trim()) {
+      setError("A rejection reason is required.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -39,6 +57,8 @@ export default function Admin({ section }: { section?: string }) {
       setBusy(false);
     }
   }
+  if (!section) return <AdminOverview />;
+  if (section === "history") return <HistoryCenter />;
   if (section === "reviews") return <AdminReviews />;
   if (section === "reports") return <AdminReports />;
   if (section === "users") return <AdminUsers />;
@@ -77,6 +97,11 @@ export default function Admin({ section }: { section?: string }) {
           {success}
         </p>
       )}
+      {queueError && (
+        <p className="form-error" role="alert">
+          {queueError}
+        </p>
+      )}
       <label>
         Application status{" "}
         <select
@@ -109,13 +134,17 @@ export default function Admin({ section }: { section?: string }) {
               <button
                 className="button outline small"
                 onClick={async () => {
+                  setSuccess("");
+                  setQueueError("");
                   try {
                     const detail = await marketRequest<{
                       application: Application;
                     }>("/admin/sellers/" + a.user_id);
+                    setDocumentID("");
+                    setConfirmation(null);
                     setSelected(detail.application);
                   } catch (e) {
-                    setSuccess(
+                    setQueueError(
                       e instanceof Error
                         ? e.message
                         : "Unable to load application.",
@@ -151,63 +180,170 @@ export default function Admin({ section }: { section?: string }) {
       )}
       {selected && (
         <Modal
-          title={selected.shop_name}
+          title="Review Seller application"
+          className="kyc-review-modal"
           onClose={() => {
             if (!busy) setSelected(null);
           }}
         >
-          <p>
-            {selected.name} · {selected.email}
-          </p>
-          <p>
-            {selected.address}, {selected.area}, {selected.city}
-          </p>
-          <p>
-            Status: <strong>{selected.verification_status}</strong>
-          </p>
-          {selected.rejection_reason && <p>{selected.rejection_reason}</p>}
-          <h3>Private verification documents</h3>
-          {selected.documents.map((d) => (
-            <p key={d.id}>
-              <a
-                className="button outline small"
-                href={d.download_url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Review {d.document_type.replaceAll("_", " ")}
-              </a>
-            </p>
-          ))}
-          {selected.verification_status === "pending" && (
-            <>
-              <label>
-                Rejection reason
-                <textarea
-                  maxLength={500}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Required when rejecting an application"
-                />
-              </label>
+          <div className="kyc-review-body aj-kyc-review">
+            <section aria-labelledby="kyc-seller-info">
+              <h3 id="kyc-seller-info">Seller information</h3>
+              <p>Seller application #{selected.user_id}</p>
+              <dl className="kyc-info">
+                <div>
+                  <dt>Shop name</dt>
+                  <dd>{selected.shop_name}</dd>
+                </div>
+                <div>
+                  <dt>Seller name</dt>
+                  <dd>{selected.name}</dd>
+                </div>
+                <div>
+                  <dt>Registered email</dt>
+                  <dd>{selected.email}</dd>
+                </div>
+                <div>
+                  <dt>Shop location</dt>
+                  <dd>
+                    {[selected.address, selected.area, selected.city]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Verification status</dt>
+                  <dd>
+                    <span className="badge">
+                      {selected.verification_status}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+              {selected.rejection_reason && (
+                <p>Rejection reason: {selected.rejection_reason}</p>
+              )}
+            </section>
+            <section aria-labelledby="kyc-documents">
+              <h3 id="kyc-documents">Private verification documents</h3>
+              <p className="kyc-help">
+                Confidential. Review only for Seller verification.
+              </p>
               <div className="button-row">
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={() => decide("approve")}
-                >
-                  Approve Seller
-                </button>
-                <button
-                  className="button outline"
-                  disabled={busy || !reason.trim()}
-                  onClick={() => decide("reject")}
-                >
-                  Reject application
-                </button>
+                {selected.documents.length > 1 &&
+                  selected.documents.map((d) => (
+                    <button
+                      key={d.id}
+                      className="button outline small"
+                      aria-pressed={
+                        (documentID || selected.documents[0]?.id) === d.id
+                      }
+                      onClick={() => setDocumentID(d.id)}
+                    >
+                      Review {d.document_type.replaceAll("_", " ")} -{" "}
+                      {(
+                        {
+                          "application/pdf": "PDF",
+                          "image/jpeg": "JPEG",
+                          "image/png": "PNG",
+                        } as Record<string, string>
+                      )[d.mime_type] || "Unsupported format"}
+                    </button>
+                  ))}
               </div>
-            </>
-          )}
+              {selected.documents.length ? (
+                <KYCPreview
+                  key={documentID || selected.documents[0]?.id}
+                  document={
+                    selected.documents.find((d) => d.id === documentID) ||
+                    selected.documents[0]
+                  }
+                />
+              ) : (
+                <p>No verification documents are available.</p>
+              )}
+            </section>
+            {selected.verification_status === "pending" && (
+              <section aria-labelledby="kyc-decision">
+                <h3 id="kyc-decision">Moderation & Action</h3>
+                <p>
+                  Application status:{" "}
+                  <span className="badge">{selected.verification_status}</span>
+                </p>
+                <label className="field">
+                  Rejection reason
+                  <textarea
+                    maxLength={500}
+                    value={reason}
+                    onChange={(e) => {
+                      setReason(e.target.value);
+                      setConfirmation(null);
+                    }}
+                    placeholder="Required when rejecting an application"
+                    disabled={busy}
+                  />
+                </label>
+                {selected.verification_status === "pending" && (
+                  <div className="kyc-review-actions">
+                    {confirmation ? (
+                      <div role="group" aria-label="Confirm review decision">
+                        <p>
+                          {confirmation === "approve"
+                            ? "Approve this Seller application?"
+                            : "Reject this application with the stated reason?"}
+                        </p>
+                        <div className="button-row">
+                          <button
+                            className="button"
+                            disabled={busy}
+                            onClick={() => decide(confirmation)}
+                          >
+                            {busy
+                              ? "Saving..."
+                              : confirmation === "approve"
+                                ? "Confirm approval"
+                                : "Confirm rejection"}
+                          </button>
+                          <button
+                            className="button outline"
+                            disabled={busy}
+                            onClick={() => setConfirmation(null)}
+                          >
+                            Cancel decision
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="button-row">
+                        <button
+                          className="button"
+                          disabled={busy}
+                          onClick={() => setConfirmation("approve")}
+                        >
+                          Approve Seller
+                        </button>
+                        <button
+                          className="button outline"
+                          disabled={busy || !reason.trim()}
+                          onClick={() => setConfirmation("reject")}
+                        >
+                          Reject application
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <ModerationHistory entity="users" id={selected.user_id} />
+              </section>
+            )}
+            {selected.verification_status !== "pending" && (
+              <section>
+                <h3>Moderation & Action</h3>
+                <p>Application status: {selected.verification_status}</p>
+                <ModerationHistory entity="users" id={selected.user_id} />
+              </section>
+            )}
+          </div>
           {error && (
             <p role="alert" className="form-error">
               {error}
@@ -221,6 +357,9 @@ export default function Admin({ section }: { section?: string }) {
 function PostAudit() {
   const [id, setID] = useState("");
   const [query, setQuery] = useState("");
+  const detail = useResource<{ post: import("@/lib/market").FoodPost }>(
+    query ? "/admin/posts/" + query : null,
+  );
   const r = useResource<{
     items: {
       field: string;
@@ -235,10 +374,16 @@ function PostAudit() {
     }[];
   }>(query ? "/admin/posts/" + query + "/edit-logs" : null);
   return (
-    <>
+    <div className="aj-post-audit">
       <PageTitle
         title="Posts & audit trail"
         description="Review recorded post changes."
+      />
+      <AdminPostPicker
+        onSelect={(value) => {
+          setID(value);
+          setQuery(value);
+        }}
       />
       <form
         className="panel"
@@ -265,27 +410,67 @@ function PostAudit() {
         ) : r.error ? (
           <p role="alert">{r.error}</p>
         ) : (
-          <section className="panel">
-            {r.data?.items.map((a, i) => (
-              <p key={i}>
-                Version {a.version} · {a.field} · Tier {a.tier} · {a.actor_kind}{" "}
-                ·{" "}
-                {new Date(a.created_at).toLocaleString("en-GB", {
-                  timeZone: "Asia/Dhaka",
-                })}
-                <span className="muted">
-                  {a.is_material ? " Material edit" : ""} · Actor:{" "}
-                  {a.actor_id || "System"}
-                  <br />
-                  Before: {JSON.stringify(a.old_value)}
-                  <br />
-                  After: {JSON.stringify(a.new_value)}
-                </span>
-              </p>
-            ))}
-            {!r.data?.items.length && <p>No audit entries found.</p>}
-          </section>
+          <div className="aj-audit-split">
+            <section className="panel aj-timeline">
+              <h2>Audit Trail</h2>
+              {r.data?.items.map((a, i) => (
+                <article className="aj-audit-entry" key={i}>
+                  Version {a.version} · {a.field} · Tier {a.tier} ·{" "}
+                  {a.actor_kind} ·{" "}
+                  {new Date(a.created_at).toLocaleString("en-GB", {
+                    timeZone: "Asia/Dhaka",
+                    hour12: true,
+                  })}
+                  <span className="muted">
+                    {a.is_material ? " Material edit" : ""} · Actor:{" "}
+                    {a.actor_id || "System"}
+                    <br />
+                    <span className="aj-before">
+                      Before: <ReadableValue value={a.old_value} />
+                    </span>
+                    <span className="aj-after">
+                      After: <ReadableValue value={a.new_value} />
+                    </span>
+                  </span>
+                </article>
+              ))}
+              {!r.data?.items.length && <p>No audit entries found.</p>}
+            </section>
+            <aside className="panel aj-post-preview">
+              <h2>Post Preview</h2>
+              {detail.loading ? (
+                <p role="status">Loading current post…</p>
+              ) : detail.error ? (
+                <p role="alert">{detail.error}</p>
+              ) : detail.data ? (
+                <>
+                  {detail.data.post.images?.[0] && (
+                    <img
+                      className="aj-preview-image"
+                      src={detail.data.post.images[0].thumbnail_url}
+                      alt={detail.data.post.title}
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                  <h3>{detail.data.post.title}</h3>
+                  <RecordReference value={detail.data.post.reference} label="Food reference"/>
+                  <p>{detail.data.post.shop_name}</p>
+                  <span className="badge">{detail.data.post.status}</span>
+                  <p>
+                    {detail.data.post.post_type === "free"
+                      ? "Free"
+                      : "৳ " + detail.data.post.unit_price}
+                  </p>
+                  <p>{detail.data.post.remaining_quantity} portions left</p>
+                  <p>
+                    {detail.data.post.city} · {detail.data.post.area}
+                  </p>
+                  <ModerationHistory entity="posts" id={query} />
+                </>
+              ) : null}
+            </aside>
+          </div>
         ))}
-    </>
+    </div>
   );
 }

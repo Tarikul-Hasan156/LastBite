@@ -13,6 +13,7 @@ import (
 	"lastbite/internal/repository"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Claims struct {
@@ -59,8 +60,15 @@ func (s Claims) Get(ctx context.Context, id, viewer uint64, seller bool) (model.
 	}
 	return s.ticket(c, !seller)
 }
-func (s Claims) List(ctx context.Context, viewer uint64, seller bool, filter string, page, limit int) (model.ClaimPage, error) {
-	result, e := s.repo().List(ctx, viewer, seller, filter, page, limit)
+func (s Claims) List(ctx context.Context, viewer uint64, seller bool, filter string, page, limit int, search ...model.ClaimSearch) (model.ClaimPage, error) {
+	if len(search) > 0 {
+		f := search[0]
+		validStatus := f.Status == "" || f.Status == "reserved" || f.Status == "collected" || f.Status == "cancelled" || f.Status == "cancelled_by_provider" || f.Status == "cancelled_due_to_edit" || f.Status == "no_show" || f.Status == "expired"
+		if !seller || len([]rune(f.Query)) > 120 || !validStatus || (f.Sort != "" && f.Sort != "newest" && f.Sort != "oldest" && f.Sort != "pickup") || (f.From == nil) != (f.To == nil) || (f.From != nil && (!f.To.After(*f.From) || f.From.Year() < 1000 || f.To.Year() > 9999)) {
+			return model.ClaimPage{}, invalid("Check reservation search, status, sort and pickup range.")
+		}
+	}
+	result, e := s.repo().ListRecent(ctx, viewer, seller, filter, page, limit, s.Market.now().Add(-30*24*time.Hour), search...)
 	if e != nil {
 		return result, marketInternal
 	}

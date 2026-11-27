@@ -67,8 +67,27 @@ func run(expected string, inventory bool) error {
 	if tx.QueryRowContext(ctx, `SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty) != nil || dirty {
 		return errors.New("migration history unreadable or dirty")
 	}
-	if !inventory && version != 21 {
-		return errors.New("expected completed migration version 21")
+	if !inventory && version != 21 && version != 22 && version != 23 {
+		return errors.New("expected completed migration version 21, 22 or 23")
+	}
+	if !inventory && version >= 22 {
+		var valid int
+		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='posts' AND column_name='consume_by' AND data_type='datetime' AND is_nullable='YES' AND datetime_precision=3`).Scan(&valid) != nil || valid != 1 {
+			return errors.New("declared deadline column is missing or incompatible")
+		}
+	}
+
+	if !inventory && version >= 23 {
+		var columns, indexes, relationships int
+		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND ((table_name='notifications' AND column_name='read_at' AND data_type='datetime' AND is_nullable='YES') OR (table_name='password_reset_tokens' AND column_name='token_hash' AND data_type='binary' AND character_maximum_length=32))`).Scan(&columns) != nil || columns != 2 {
+			return errors.New("account recovery schema is incompatible")
+		}
+		if tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='password_reset_tokens' AND index_name IN ('uq_password_reset_hash','idx_password_reset_user')`).Scan(&indexes) != nil || indexes != 2 {
+			return errors.New("account recovery indexes missing")
+		}
+		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND constraint_name='fk_password_reset_user' AND referenced_table_name='users' AND delete_rule='RESTRICT'`).Scan(&relationships) != nil || relationships != 1 {
+			return errors.New("account recovery relationship missing")
+		}
 	}
 	var tables []Table
 	for _, name := range names {

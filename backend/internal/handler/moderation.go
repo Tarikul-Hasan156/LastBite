@@ -71,7 +71,7 @@ func (h Moderation) CreateReport(c *gin.Context) {
 		marketFailure(c, e)
 		return
 	}
-	c.JSON(201, gin.H{"id": fmt.Sprint(id), "status": "open", "message": "Your report has been submitted and will be reviewed by our team."})
+	c.JSON(201, gin.H{"id": fmt.Sprint(id), "reference": model.RecordReference("RPT", id), "status": "open", "message": "Your report has been submitted and will be reviewed by our team."})
 }
 
 func (h Moderation) limit(c *gin.Context, action string, n int) bool {
@@ -127,7 +127,7 @@ func (h Moderation) Users(c *gin.Context) {
 		middleware.Error(c, 400, "INVALID_INPUT", "Invalid account filters.")
 		return
 	}
-	items, total, e := h.Service.Users(c.Request.Context(), middleware.Account(c).ID, role, status, p, l)
+	items, total, e := h.Service.Users(c.Request.Context(), middleware.Account(c).ID, role, status, p, l, c.Query("search"), c.Query("verification"))
 	if e != nil {
 		marketFailure(c, e)
 		return
@@ -163,7 +163,7 @@ func (h Moderation) Reports(c *gin.Context) {
 		middleware.Error(c, 400, "INVALID_INPUT", "Invalid report filters.")
 		return
 	}
-	items, total, e := h.Service.Reports(c.Request.Context(), middleware.Account(c).ID, status, target, p, l)
+	items, total, e := h.Service.Reports(c.Request.Context(), middleware.Account(c).ID, status, target, p, l, c.Query("search"))
 	if e != nil {
 		marketFailure(c, e)
 		return
@@ -344,7 +344,7 @@ func (h Moderation) Reviews(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, total, e := h.Service.Reviews(c.Request.Context(), middleware.Account(c).ID, c.Query("status"), p, l)
+	items, total, e := h.Service.Reviews(c.Request.Context(), middleware.Account(c).ID, c.Query("status"), p, l, c.Query("search"), c.Query("rating"), c.Query("sort"))
 	if e != nil {
 		marketFailure(c, e)
 		return

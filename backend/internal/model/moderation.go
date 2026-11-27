@@ -34,6 +34,7 @@ type ModerationInput struct {
 }
 
 type Report struct {
+	Reference   string     `json:"reference"`
 	ID          uint64     `json:"id,string"`
 	ReporterID  uint64     `json:"reporter_id,string"`
 	TargetType  string     `json:"target_type"`

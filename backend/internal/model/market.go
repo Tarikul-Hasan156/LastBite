@@ -6,6 +6,7 @@ import (
 )
 
 type SellerProfile struct {
+	Reference       string     `json:"reference"`
 	UserID          uint64     `json:"user_id,string"`
 	ShopName        string     `json:"shop_name"`
 	Address         string     `json:"address"`
@@ -47,6 +48,9 @@ type FoodImage struct {
 	SHA256       []byte     `json:"-"`
 }
 type Post struct {
+	Reference        string      `json:"reference"`
+	SellerVerified   bool        `json:"seller_verified"`
+	ConsumeBy        *time.Time  `json:"consume_by,omitempty"`
 	ID               uint64      `json:"id,string"`
 	SellerID         uint64      `json:"seller_id,string"`
 	Title            string      `json:"title"`
@@ -80,26 +84,28 @@ type Post struct {
 	Warnings         []string    `json:"warnings"`
 }
 type PostInput struct {
-	Title        string     `json:"title"`
-	Description  string     `json:"description"`
-	Category     string     `json:"category"`
-	Type         string     `json:"post_type"`
-	UnitPrice    *string    `json:"unit_price"`
-	Total        *int64     `json:"total_quantity"`
-	MaxPerUser   *int64     `json:"max_per_user"`
-	PickupStart  *time.Time `json:"pickup_start"`
-	PickupEnd    *time.Time `json:"pickup_end"`
-	CookedAt     *time.Time `json:"cooked_at"`
-	ConsumeHours int64      `json:"consume_within_hours"`
-	Storage      string     `json:"storage_type"`
-	Ingredients  string     `json:"ingredients"`
-	Allergens    []string   `json:"allergens"`
-	Status       string     `json:"status"`
-	Version      uint32     `json:"version"`
-	Address      string     `json:"pickup_address"`
-	City         string     `json:"city"`
-	Area         string     `json:"area"`
-	ImageOrder   []uint64   `json:"image_order"`
+	ConsumeBy      *time.Time `json:"consume_by"`
+	ClearConsumeBy bool       `json:"clear_consume_by"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Category       string     `json:"category"`
+	Type           string     `json:"post_type"`
+	UnitPrice      *string    `json:"unit_price"`
+	Total          *int64     `json:"total_quantity"`
+	MaxPerUser     *int64     `json:"max_per_user"`
+	PickupStart    *time.Time `json:"pickup_start"`
+	PickupEnd      *time.Time `json:"pickup_end"`
+	CookedAt       *time.Time `json:"cooked_at"`
+	ConsumeHours   int64      `json:"consume_within_hours"`
+	Storage        string     `json:"storage_type"`
+	Ingredients    string     `json:"ingredients"`
+	Allergens      []string   `json:"allergens"`
+	Status         string     `json:"status"`
+	Version        uint32     `json:"version"`
+	Address        string     `json:"pickup_address"`
+	City           string     `json:"city"`
+	Area           string     `json:"area"`
+	ImageOrder     []uint64   `json:"image_order"`
 }
 type ProfileInput struct {
 	ShopName  string `json:"shop_name"`
@@ -109,10 +115,15 @@ type ProfileInput struct {
 	ShopPhone string `json:"shop_phone"`
 }
 type PostFilter struct {
+	Storage                                                    string
+	ConsumeWithin                                              int
+	Admin                                                      bool
 	SellerID                                                   uint64
 	Public                                                     bool
 	Search, Category, Type, City, Area, Sort, MaxPrice, Status string
 	Page, Limit                                                int
+	PickupFrom, PickupTo                                       *time.Time
+	EndingWithinMinutes                                        int
 }
 type PostPage struct {
 	Items []Post `json:"items"`
