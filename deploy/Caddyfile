@@ -1,0 +1,8 @@
+{$STAGING_HOST} {
+  encode gzip
+  # Trust no client-supplied IP chain. Next.js forwards this sanitized value.
+  reverse_proxy frontend:3000 {
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Forwarded-Proto https
+  }
+}

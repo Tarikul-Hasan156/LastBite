@@ -1,0 +1,47 @@
+# Explicit local staging overlay only. No host publication.
+x-ml: &ml
+  ML_PUBLIC_REPORTS: "true"
+  ML_ENABLED: "true"
+  ML_STAGING_SELLERS: "true"
+  ML_SERVICE_ADDRESS: http://172.29.241.2:18090
+  ML_SERVICE_TOKEN: ${LB_PRIVATE_ML_TOKEN:?required}
+services:
+  backend:
+    environment: *ml
+    networks: [default, inference]
+  worker:
+    environment: *ml
+    networks: [default, inference]
+  inference:
+    image: lastbite-ml:13
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ML_SERVICE_TOKEN: ${LB_PRIVATE_ML_TOKEN:?required}
+      ML_MODEL_PACKAGE: /model
+      USER: inference
+      HOME: /tmp
+      TORCHINDUCTOR_CACHE_DIR: /tmp/torch
+    volumes:
+      - type: bind
+        source: ${LB_PRIVATE_MODEL_DIR:?required}
+        target: /model
+        read_only: true
+        bind: {create_host_path: false}
+    networks:
+      inference:
+        ipv4_address: 172.29.241.2
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://172.29.241.2:18090/health/ready',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+networks:
+  inference:
+    internal: true
+    ipam:
+      config: [{subnet: 172.29.241.0/28}]

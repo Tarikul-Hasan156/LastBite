@@ -1,0 +1,92 @@
+name: lastbite-staging
+x-backend: &backend
+  build: ../backend
+  restart: unless-stopped
+  env_file: .env.staging
+  environment: &backend-env
+    APP_PORT: "8080"
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_NAME: lastbite_staging
+    DB_USER: lastbite_staging
+    REDIS_URL: redis://:${REDIS_PASSWORD:?required}@redis:6379/0
+    PRIVATE_STORAGE_ROOT: /app/private
+    PUBLIC_MEDIA_ROOT: /app/media
+    ML_ENABLED: "false"
+  depends_on:
+    mysql: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - private_media:/app/private
+    - public_media:/app/media
+  stop_grace_period: 40s
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: lastbite_staging
+      MYSQL_USER: lastbite_staging
+      MYSQL_PASSWORD: ${DB_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+00:00"]
+    volumes: ["mysql_data:/var/lib/mysql", "./mysql-init.sql:/docker-entrypoint-initdb.d/10-runtime-grants.sql:ro"]
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 -u root --silent']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:?required}" }
+    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backend:
+    <<: *backend
+    environment: { <<: *backend-env, APP_PROCESS: web }
+  worker:
+    <<: *backend
+    environment: { <<: *backend-env, APP_PROCESS: worker }
+  migrate:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    environment:
+      <<: *backend-env
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    command: [db-migrate, "--expected-database=lastbite_staging", "--expected-server-uuid=${EXPECTED_MYSQL_UUID:-}", --apply]
+  frontend:
+    build:
+      context: ../frontend
+      args: { API_ORIGIN: "http://backend:8080", DEPLOYMENT_HTTPS: "true" }
+    restart: unless-stopped
+    environment: { NODE_ENV: production, HOSTNAME: "0.0.0.0", PORT: "3000", API_ORIGIN: "http://backend:8080" }
+    depends_on: { backend: { condition: service_healthy } }
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment: { STAGING_HOST: "${STAGING_HOST:?required}" }
+    ports: ["443:443", "80:80"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+    depends_on: [frontend]
+volumes:
+  mysql_data:
+  redis_data:
+  private_media:
+  public_media:
+  caddy_data:
+  caddy_config:

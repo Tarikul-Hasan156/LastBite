@@ -1,0 +1,58 @@
+# Overlay the Phase 6 stack. Only the TLS edge and local Mailpit UI reach the host.
+x-local-backend: &local-backend
+  env_file: !override [.local-staging/.env]
+  environment:
+    SSL_CERT_FILE: /app/local-ca.crt
+  volumes:
+    - ./.local-staging/ca.crt:/app/local-ca.crt:ro
+services:
+  mysql:
+    networks: [default]
+  redis:
+    networks: [default]
+  backend:
+    <<: *local-backend
+    depends_on:
+      mailpit: { condition: service_started }
+  worker:
+    <<: *local-backend
+    depends_on:
+      mailpit: { condition: service_started }
+  migrate:
+    <<: *local-backend
+  frontend:
+    build:
+      args: { DEPLOYMENT_HTTPS: "true" }
+  proxy:
+    networks: [default, local_edge]
+    ports: !override ["127.0.0.1:3443:443"]
+    volumes: !override
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - ./.local-staging/frontend.crt:/certs/frontend.crt:ro
+      - ./.local-staging/frontend.key:/certs/frontend.key:ro
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    command: ["--smtp-tls-cert=/certs/mailpit.crt", "--smtp-tls-key=/certs/mailpit.key", "--disable-version-check", "--smtp-disable-rdns"]
+    volumes:
+      - ./.local-staging/mailpit.crt:/certs/mailpit.crt:ro
+      - ./.local-staging/mailpit.key:/certs/mailpit.key:ro
+    ports: ["127.0.0.1:18025:8025"]
+    networks: [default, local_edge]
+  tunnel-edge:
+    profiles: [tunnel-preparation]
+    image: caddy:2-alpine
+    environment:
+      TUNNEL_HOST: ${TUNNEL_HOST:-disabled.invalid}
+      TUNNEL_ENABLED: ${TUNNEL_ENABLED:-false}
+    ports: ["127.0.0.1:3444:443"]
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+      - ./.local-staging/frontend.crt:/certs/frontend.crt:ro
+      - ./.local-staging/frontend.key:/certs/frontend.key:ro
+    networks: [default, local_edge]
+    depends_on: [frontend]
+networks:
+  default:
+    internal: true
+  local_edge: {}

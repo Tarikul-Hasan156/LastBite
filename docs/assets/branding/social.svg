@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 -130 1280 640">
+<title>LastBite. A Little Less Waste.</title>
+<rect y="-130" width="1280" height="640" fill="#fff7e8"/>
+<g transform="translate(80 78) scale(1.32)"><defs><mask id="bite"><rect y="-130" width="64" height="64" fill="white"/><circle cx="52" cy="12" r="13" fill="black"/><circle cx="61" cy="29" r="10" fill="black"/></mask></defs><g mask="url(#bite)"><rect x="3" y="3" width="58" height="58" rx="29" fill="#F2A20C"/><path d="M18 30c2 15 22 22 31 5M21 19v15m6-15v15m-9-7h12" fill="none" stroke="#231F1A" stroke-width="3" stroke-linecap="round"/></g></g>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#241e17">
+<text x="182" y="154" font-size="95" font-weight="750" letter-spacing="-5">LastBite<tspan fill="#df8500">.</tspan></text>
+<text x="87" y="226" font-size="44" font-weight="600" letter-spacing="-1">A Little Less Waste.</text>
+<text x="90" y="288" font-size="19" letter-spacing="3" font-weight="700" fill="#32603c">SURPLUS FOOD &#183; BANGLADESH</text></g>
+<g transform="translate(961 195) rotate(-12)">
+<circle r="232" fill="#faeac9"/><circle r="166" fill="#fffdf7" stroke="#efdbb8" stroke-width="3"/><circle r="135" fill="none" stroke="#efdbb8" stroke-width="2"/>
+<circle cx="-22" cy="20" r="94" fill="#f6a313"/><path d="M-106 21Q-100 102 -8 110Q-69 125 -106 63Z" fill="#da750b"/>
+<path d="M-22 -66Q-48 -132 -116 -105Q-98 -47 -22 -66" fill="#387448"/><path d="M-23 -65Q-6 -127 59 -111Q54 -54 -23 -65" fill="#85a942"/>
+<path d="M-85 -9Q-76 -31 -55 -37" fill="none" stroke="#ffdb76" stroke-linecap="round" stroke-width="12"/>
+<g transform="translate(70 30) rotate(33)"><path d="M-82 0A82 82 0 0 0 82 0Z" fill="#e5790e"/><path d="M-75 0A75 75 0 0 0 75 0Z" fill="#ffedba"/><path d="M-65 6A65 65 0 0 0 65 6Z" fill="#ffb72b"/><path d="M-45 51L0 3L45 51M0 3V69" stroke="#ffedba" stroke-width="5" fill="none"/></g></g></svg>

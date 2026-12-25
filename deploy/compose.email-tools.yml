@@ -1,0 +1,23 @@
+services:
+  email-policy:
+    profiles: [email-tools]
+    image: lastbite-local-staging-backend:latest
+    entrypoint: [email-policy]
+    env_file: [.local-staging/.env]
+    environment: { APP_ENV: staging, DB_HOST: mysql, DB_PORT: "3306", DB_NAME: lastbite_staging, DB_USER: lastbite_staging }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default]
+  admin-provisioner:
+    profiles: [email-tools]
+    image: lastbite-local-staging-backend:latest
+    entrypoint: [seed-admin]
+    env_file: [.local-staging/.env, { path: .local-staging/.env.smtp-admin, required: false }]
+    environment: { APP_ENV: staging, DB_HOST: mysql, DB_PORT: "3306", DB_NAME: lastbite_staging, DB_USER: lastbite_staging }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default]

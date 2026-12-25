@@ -1,0 +1,80 @@
+#lastbite-real{container-type:inline-size;--ink:light-dark(#251f17,#fff9ee);--sand:light-dark(#faf8f2,#171a16);--panel:light-dark(white,#23261f);--mutedink:light-dark(#716755,#ccc2b1);--line:light-dark(#e5dece,#43483e);--haldi:#ffab06;--warm:light-dark(#fbefd3,#483418);--tea:light-dark(#85500c,#ffd689);--leaf:light-dark(#147545,#9cdda9);color:var(--ink);background:var(--sand);font:500 14px/1.5 'DM Sans',Arial,sans-serif;border-radius:12px;overflow:hidden}
+#lastbite-real *{box-sizing:border-box}
+#lastbite-real :is(h1,h2,h3,p){font-family:inherit;margin:0;color:inherit}
+#lastbite-real [hidden]{display:none!important}
+#lastbite-real .pad{padding-inline:4.5%}
+#lastbite-real :is(header,.layout,.links,footer,.controls,.lineup,.action){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#lastbite-real :is(header,.layout,footer,.controls){justify-content:space-between}
+#lastbite-real header{background:var(--panel);border-bottom:1px solid var(--line);padding-block:12px;min-height:70px}
+#lastbite-real button{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:700 13px 'DM Sans',Arial,sans-serif;background:transparent;color:inherit;border:1px solid transparent;border-radius:10px;min-height:43px;padding:0 13px;transition:background .16s,box-shadow .16s}
+#lastbite-real button:hover:not(:disabled){background:var(--warm);box-shadow:0 1px 3px #43280013}
+#lastbite-real button:disabled{opacity:.37}
+#lastbite-real .yellow{background:var(--haldi);color:#281d0b;padding-inline:19px}
+#lastbite-real .yellow:hover:not(:disabled){background:#ffbf38}
+#lastbite-real .outline{border-color:var(--line);background:var(--panel)}
+#lastbite-real .logo{display:flex;align-items:center;gap:8px;padding:0;text-align:left;color:var(--ink)}
+#lastbite-real .logo strong{font-size:24px;font-weight:1000;letter-spacing:-1.35px;display:block;line-height:1}
+#lastbite-real .logo small{display:block;font:500 9px 'DM Sans',Arial;color:var(--mutedink);margin-top:4px}
+#lastbite-real .logo b{color:#f39a00}
+#lastbite-real .logo svg{width:34px;height:34px}
+#lastbite-real .intro{display:grid;grid-template-columns:47% 50%;gap:3%;align-items:center;padding-block:5.3% 6%}
+#lastbite-real .eyeline{display:flex;align-items:center;gap:6px;color:var(--tea);font-size:12px;font-weight:750}
+#lastbite-real h1{font-size:clamp(44px,7.4cqw,82px);font-weight:1000;line-height:.99;letter-spacing:-.073em;margin:18px 0 20px}
+#lastbite-real h1 em{font-style:normal;position:relative;display:inline-block;isolation:isolate}
+#lastbite-real h1 em:before{content:'';position:absolute;inset:77% -3% 3% 1%;background:var(--haldi);border-radius:48% 11% 46% 12%;z-index:-1;transform:rotate(-2deg)}
+#lastbite-real .lead{font-size:clamp(15px,1.7cqw,18px);max-width:390px;color:var(--mutedink);line-height:1.55}
+#lastbite-real .action{margin-top:24px}
+#lastbite-real .action button{min-height:47px;font-size:14px}
+#lastbite-real .feature{position:relative;padding-bottom:8%;margin-left:1%}
+#lastbite-real .photo{position:relative;overflow:hidden;aspect-ratio:1.49;border-radius:var(--corners,22px);background:#daceb4}
+#lastbite-real .photo img{display:block;position:absolute;width:341%;max-width:none;height:auto;left:-16%;top:-54%}
+#lastbite-real .pill{display:inline-flex;align-items:center;padding:5px 10px;border-radius:22px;font-weight:750;background:#ffca4e;color:#422606;font-size:12px}
+#lastbite-real .photo .pill{position:absolute;top:15px;left:15px}
+#lastbite-real .ticket{display:flex;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 28px #52370319;padding:14px 17px;position:absolute;bottom:0;left:-5%;border-radius:16px}
+#lastbite-real .ico{display:grid;place-items:center;color:var(--tea);background:var(--warm);width:42px;height:42px;border-radius:12px}
+#lastbite-real .ticket small{display:block;color:var(--mutedink);font-size:12px}
+#lastbite-real .ticket strong{font-size:15px}
+#lastbite-real .ticket .pin{border-left:1px solid var(--line);padding-left:13px;margin-left:4px}
+#lastbite-real .tour{background:var(--panel);border-block:1px solid var(--line);padding-block:30px}
+#lastbite-real h2{font-size:clamp(25px,3.2cqw,36px);font-weight:900;letter-spacing:-.052em;line-height:1.14}
+#lastbite-real .sub{color:var(--mutedink);font-size:13px;margin-top:6px}
+#lastbite-real .tabs{display:flex;gap:4px;flex-wrap:wrap;padding:4px;border-radius:14px;background:var(--sand);border:1px solid var(--line)}
+#lastbite-real .tabs button[aria-pressed=true]{color:#261908;background:linear-gradient(110deg,#ffda7d,var(--haldi));box-shadow:0 2px 5px #653c0010}
+#lastbite-real .controls{margin:20px 0 13px;gap:10px}
+#lastbite-real .controls strong{font-size:16px;letter-spacing:-.4px}
+#lastbite-real .controls small{color:var(--tea);font-size:12px;font-weight:700}
+#lastbite-real .frame{position:relative;overflow:hidden;border-radius:var(--corners,22px);border:1px solid var(--line);background:var(--sand);box-shadow:0 6px 24px #412f0810}
+#lastbite-real .screen{position:relative;margin:auto;width:100%}
+#lastbite-real .screen img{display:block;width:100%;height:auto;margin:0}
+#lastbite-real .screen.phone{width:min(100%,320px);margin:20px auto}
+#lastbite-real .screen.phone img{border-radius:18px}
+#lastbite-real .screen button{position:absolute;min-height:0;padding:0;border:2px solid #168252;box-shadow:0 0 0 4px #ffffffa8;outline:4px solid #16825233;border-radius:7px}
+#lastbite-real .screen button:hover:not(:disabled){background:#ffd24638;box-shadow:0 0 0 4px #14754548}
+#lastbite-real .screen button:focus-visible{outline:4px solid #168252}
+#lastbite-real .steps{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:14px}
+#lastbite-real .steps button{color:var(--mutedink);font-size:12px;padding-inline:9px;min-height:37px}
+#lastbite-real .steps button[aria-current=step]{color:var(--tea);background:var(--warm);font-weight:800}
+#lastbite-real .note{margin:12px 0 0;color:var(--mutedink);font-size:13px}
+#lastbite-real .full .screen{width:145%;margin:0}
+#lastbite-real .full .frame{overflow-x:auto}
+#lastbite-real .full .phone{width:410px;margin:12px auto}
+#lastbite-real .section{padding-block:30px}
+#lastbite-real details{border-bottom:1px solid var(--line);padding:14px 0}
+#lastbite-real summary{list-style:none;font-weight:750;font-size:16px;min-height:32px;line-height:2}
+#lastbite-real summary:after{content:'+';float:right;font-size:18px}
+#lastbite-real details[open] summary:after{content:'−'}
+#lastbite-real details p{color:var(--mutedink);max-width:750px;margin:9px 0}
+#lastbite-real footer{background:var(--panel);padding-block:14px;color:var(--mutedink);font-size:12px}
+#lastbite-real .logo:hover:not(:disabled){background:transparent;box-shadow:none}
+@container(max-width:780px){#lastbite-real header .links{display:none}#lastbite-real .ticket{padding:10px;gap:7px}#lastbite-real .ticket .pin{margin:0;padding-left:7px}#lastbite-real .action{gap:3px}#lastbite-real .action button{padding-inline:12px}#lastbite-real .tabs button{padding-inline:10px}}
+@container(max-width:640px){#lastbite-real .intro{grid-template-columns:100%;gap:28px;padding-block:32px}#lastbite-real h1{font-size:clamp(48px,12.6cqw,65px)}#lastbite-real .feature{margin-left:3%;padding-bottom:12%}#lastbite-real .ticket{left:-3%}#lastbite-real .ticket strong{font-size:13px}#lastbite-real .ticket small{font-size:11px}#lastbite-real .ico{width:32px;height:32px}#lastbite-real .tabs{margin-top:5px}#lastbite-real .tabs button{padding:0 8px;font-size:12px}#lastbite-real .tabs svg{display:none}#lastbite-real .controls .lineup{width:100%;justify-content:space-between;gap:4px}#lastbite-real .controls button{padding-inline:10px}#lastbite-real .full .screen:not(.phone){width:235%}#lastbite-real .screen button{border-width:1px;outline-width:2px;box-shadow:0 0 0 1px white}#lastbite-real .steps button{min-height:44px}#lastbite-real header .yellow{padding:0 11px}}
+
+:root{color-scheme:light dark;background:light-dark(#faf8f2,#171a16)}
+body{margin:0 auto;max-width:1440px}
+#lastbite-real .photo img{inset:0;width:100%;height:100%;object-fit:cover}
+#lastbite-real .screen button{background:transparent;min-width:0}
+#lastbite-real .full .screen.phone{width:min(145%,560px);margin:auto}
+#lastbite-real button:focus-visible,summary:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+#lastbite-real .steps{overflow:auto}
+#lastbite-real .controls>*{min-width:0}
+@media(max-width:520px){#lastbite-real .lineup button{padding-inline:10px;font-size:12px}}

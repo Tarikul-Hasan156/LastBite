@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LastBite · A Little Less Waste.</title><link rel="icon" href="assets/branding/logo.svg"><link rel="stylesheet" href="css/style.css"></head><body><div id="lastbite-real">
+<header class="pad">
+<button class="logo" data-go="home"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#ffab06"/><path d="M23 8A12 12 0 1 0 32 24Q25 26 25 20Q19 20 20 15Q17 11 23 8Z" fill="none" stroke="#2a2216" stroke-width="2.5"/><circle cx="14" cy="24" r="2" fill="#2a2216"/><circle cx="27" cy="14" r="2" fill="#2a2216"/></svg><span><strong>LastBite<b>.</b></strong><small>A Little Less Waste.</small></span></button>
+<nav class="links"><button data-go="tour">Product tour</button><button data-go="tech">Architecture</button><button data-go="ml">ML results</button><button data-go="team">Team</button></nav>
+<button class="yellow" data-go="start">Explore demo <span aria-hidden="true">↗</span></button>
+<button id="real-theme" aria-label="Switch light or dark appearance">◐</button></header>
+<div class="pad intro">
+<div><div class="eyeline"><span aria-hidden="true">⌖</span> Mirpur, Dhaka &nbsp;·&nbsp; Bangladesh</div>
+<h1>A Little<br>Less <em>Waste.</em></h1>
+<p class="lead">Find surplus food at local shops, reserve a portion and pick it up before closing.</p>
+<div class="action"><button class="yellow" data-go="start">Reserve food <span aria-hidden="true">→</span></button><button data-go="sell"> Seller tour</button></div>
+</div>
+<div class="feature"><div class="photo"><img id="real-cover" alt="Sample listing cover"><span class="pill">Free to take</span></div>
+<div class="ticket"><div class="ico"><span aria-hidden="true">◷</span></div><div><small>Pickup time</small><strong>7:30 – 8:30 PM</strong></div><div class="pin"><small>Pickup location</small><strong>Rupnagar, Mirpur-2</strong></div></div>
+</div></div>
+<section class="pad tour" id="real-tour">
+<div class="layout"><div><h2>Explore LastBite</h2><p class="sub">Interactive walkthrough · Recorded test screens · No live orders or inference</p></div>
+<div class="tabs" aria-label="Product walkthrough"><button data-flow="0">Reserve</button><button data-flow="1">Sell</button><button data-flow="2">ML report</button><button data-flow="3">Pickup</button></div></div>
+<div class="controls"><div aria-live="polite"><small id="real-where"></small><br><strong id="real-title"></strong></div>
+<div class="lineup"><button id="real-zoom" class="outline"><span>Zoom</span></button><button id="real-back" class="outline" aria-label="Previous screen"><span aria-hidden="true">←</span>Back</button><button class="yellow" id="real-next"><span>Next</span><span aria-hidden="true">→</span></button></div></div>
+<div class="frame"><div class="screen"><img id="real-view" alt=""><button id="real-spot"></button></div></div>
+<div class="steps" aria-label="Jump to a step"></div><p class="note" id="real-caption"></p>
+</section>
+<div class="pad section">
+<h2>Behind LastBite</h2>
+<details id="real-tech"><summary>How a reservation works</summary><p>Browser → Caddy → Next.js → Go / Gin → MySQL</p><p>When two customers request the last portion, the API locks the post while it checks the stock and records the reservation. At the counter, the seller verifies the ticket before confirming handover.</p></details>
+<details id="real-ml"><summary>Visual freshness &amp; model results</summary><p>The API records a pending assessment in MySQL. Redis/Asynq queues the job. A Go worker sends the saved cover to a private FastAPI service. ResNet-18 runs on CPU. The result is checked against the current photo before storage in MySQL and display on Food Details.</p><p><b>93.94% accuracy · 93.90% macro F1</b> on 462 test images. The model matched 434 folder labels. Recorded examples: Fresh 87.8% · Rotten 98.7%.</p><p>Visual estimate only. This model cannot determine whether food is safe to eat.</p><button class="outline" data-go="report">View sample reports <span aria-hidden="true">↗</span></button></details>
+<details id="real-team"><summary>Project team</summary><p><strong>Team Leader</strong> · Md. Tarikul Hasan Dipu</p><p><strong>Team Members</strong> · Sabrina Akter Sadia · Mst. Umama Akther Nova · Nusrat Zaman Munni · Riad Ahamed Sarkar</p><p>Supervised by Shamim Ahmed, Assistant Professor, Department of CSE, Bangladesh University of Business and Technology.</p></details>
+</div><footer class="pad"><span>LastBite · BUBT · Software Development Project IV</span><button data-go="home">Back to top ↑</button></footer>
+</div>
+<script src="js/app.js"></script></body></html>

@@ -1,0 +1,13 @@
+# Explicit operator activation only. Ordinary local staging ignores this overlay.
+services:
+  worker:
+    restart: "no"
+    env_file: !override [.local-staging/.env, .local-staging/.env.smtp-test]
+    environment:
+      EMAIL_DELIVERY_MODE: restricted_google
+      EMAIL_DELIVERY_POLICY_FILE: /app/smtp-policy.json
+    volumes:
+      - ./.local-staging/smtp-unified-policy.json:/app/smtp-policy.json:ro
+    networks: [default, smtp_egress]
+networks:
+  smtp_egress: {}

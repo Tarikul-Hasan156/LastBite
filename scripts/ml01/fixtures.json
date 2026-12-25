@@ -1,0 +1,17 @@
+[
+  {
+    "name": "pattern.png",
+    "p_rotten": 0.9790698451834996,
+    "label": "rotten"
+  },
+  {
+    "name": "orientation.jpg",
+    "p_rotten": 0.7777188486248302,
+    "label": "rotten"
+  },
+  {
+    "name": "mono.png",
+    "p_rotten": 0.9990715500187995,
+    "label": "rotten"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  auto_https disable_redirects
+}
+https://localhost {
+  tls /certs/frontend.crt /certs/frontend.key
+  encode gzip
+  # Operational diagnostics and Mailpit are never part of the edge application.
+  @diagnostics path /api/v1/admin/operations* /ready /live /health
+  respond @diagnostics 404
+  reverse_proxy frontend:3000 {
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Forwarded-Proto https
+  }
+}

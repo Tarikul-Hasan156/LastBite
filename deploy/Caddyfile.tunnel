@@ -1,0 +1,36 @@
+{
+  auto_https off
+}
+:443 {
+  tls /certs/frontend.crt /certs/frontend.key
+  # Intentionally exclude the entire request and response headers: no URLs,
+  # cookies, visitor addresses, tokens, IPs or authentication evidence in logs.
+  log {
+    output stdout
+    format filter {
+      wrap json
+      fields {
+        request delete
+        resp_headers delete
+        user_id delete
+      }
+    }
+  }
+  route {
+  header X-LastBite-Tunnel-Edge "lastbite-staging"
+  @disabled expression `"{$TUNNEL_ENABLED:false}" != "true"`
+  header @disabled X-LastBite-Tunnel-Gate "closed"
+  respond @disabled "Temporary access is not activated." 503
+  @diagnostics path /api/v1/admin/operations* /ready /live /health
+  respond @diagnostics 404
+  @approved host {$TUNNEL_HOST:disabled.invalid}
+  handle @approved {
+    reverse_proxy frontend:3000 {
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto https
+    }
+  }
+  # Default is fail-closed while an approved exact hostname is not activated.
+  respond "Temporary access is not activated." 503
+  }
+}
