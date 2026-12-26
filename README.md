@@ -6,7 +6,7 @@ LastBite connects people in Bangladesh with nearby businesses that have food lef
 
 ![Next.js](https://img.shields.io/badge/Next.js-202020?logo=nextdotjs) ![TypeScript](https://img.shields.io/badge/TypeScript-235997?logo=typescript&logoColor=white) ![Go](https://img.shields.io/badge/Go-006878?logo=go&logoColor=white) ![PyTorch](https://img.shields.io/badge/PyTorch-993814?logo=pytorch&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-17477A?logo=docker&logoColor=white)
 
-[Walkthrough source](showcase/) · [Preview](#product-preview) · [Features](#key-features) · [Architecture](#system-architecture) · [ML results](#machine-learning) · [Installation](#local-installation) · [Team](#contributors)
+[Live interactive demo](https://tarikul-hasan156.github.io/LastBite/) · [Walkthrough source](showcase/) · [Preview](#product-preview) · [Features](#key-features) · [Architecture](#system-architecture) · [ML results](#machine-learning) · [Installation](#local-installation) · [Team](#contributors)
 
 ## Product preview
 
